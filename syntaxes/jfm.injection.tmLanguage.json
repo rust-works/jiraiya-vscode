@@ -1,0 +1,182 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "scopeName": "markdown.jfm.injection",
+  "injectionSelector": "L:text.html.markdown - markup.fenced_code - markup.raw - markup.inline.raw - meta.embedded - meta.attributes.jfm",
+  "patterns": [
+    {
+      "include": "#escape"
+    },
+    {
+      "include": "#container"
+    },
+    {
+      "include": "#leaf"
+    },
+    {
+      "include": "#decision"
+    },
+    {
+      "include": "#inline"
+    },
+    {
+      "include": "#emoji"
+    },
+    {
+      "include": "#block-attributes"
+    },
+    {
+      "include": "#trailing-attributes"
+    }
+  ],
+  "repository": {
+    "escape": {
+      "match": "\\\\:+",
+      "name": "constant.character.escape.jfm"
+    },
+    "container": {
+      "match": "^\\s*(:{3,})(?:([A-Za-z][A-Za-z-]*)\\s*(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})?)?\\s*$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.directive.jfm"
+        },
+        "2": {
+          "name": "keyword.control.directive.jfm entity.name.tag.jfm"
+        },
+        "3": {
+          "name": "meta.attributes.jfm",
+          "patterns": [
+            {
+              "include": "#attribute-parts"
+            }
+          ]
+        }
+      }
+    },
+    "leaf": {
+      "match": "^\\s*(::)([A-Za-z][A-Za-z-]*)(\\[(?:\\\\.|[^\\[\\]\\\\]|\\g<3>)*\\])?(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})?",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.directive.jfm"
+        },
+        "2": {
+          "name": "entity.name.tag.jfm"
+        },
+        "3": {
+          "name": "string.other.directive.jfm"
+        },
+        "4": {
+          "name": "meta.attributes.jfm",
+          "patterns": [
+            {
+              "include": "#attribute-parts"
+            }
+          ]
+        }
+      }
+    },
+    "decision": {
+      "match": "^\\s*(-)\\s+(<>)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.list.begin.markdown"
+        },
+        "2": {
+          "name": "keyword.operator.decision.jfm"
+        }
+      }
+    },
+    "inline": {
+      "match": "(?<![:A-Za-z0-9])(:)([A-Za-z][A-Za-z-]*)(?=[\\[{])(\\[(?:\\\\.|[^\\[\\]\\\\]|\\g<3>)*\\])?(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})?",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.directive.jfm"
+        },
+        "2": {
+          "name": "entity.name.tag.jfm"
+        },
+        "3": {
+          "name": "string.other.directive.jfm"
+        },
+        "4": {
+          "name": "meta.attributes.jfm",
+          "patterns": [
+            {
+              "include": "#attribute-parts"
+            }
+          ]
+        }
+      }
+    },
+    "emoji": {
+      "match": "(?<![:A-Za-z0-9])(:)([A-Za-z0-9_+-]*[A-Za-z_+-][A-Za-z0-9_+-]*)(:)(?![A-Za-z0-9])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.directive.jfm"
+        },
+        "2": {
+          "name": "constant.language.emoji.jfm"
+        },
+        "3": {
+          "name": "punctuation.definition.directive.jfm"
+        }
+      }
+    },
+    "block-attributes": {
+      "match": "^\\s*(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})\\s*$",
+      "captures": {
+        "1": {
+          "name": "meta.attributes.jfm",
+          "patterns": [
+            {
+              "include": "#attribute-parts"
+            }
+          ]
+        }
+      }
+    },
+    "trailing-attributes": {
+      "match": "(?<=[\\])])(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})|(?<=\\s)(\\{(?=(?:localId|state)=)[^{}]*\\})",
+      "captures": {
+        "1": {
+          "name": "meta.attributes.jfm",
+          "patterns": [
+            {
+              "include": "#attribute-parts"
+            }
+          ]
+        },
+        "2": {
+          "name": "meta.attributes.jfm",
+          "patterns": [
+            {
+              "include": "#attribute-parts"
+            }
+          ]
+        }
+      }
+    },
+    "attribute-parts": {
+      "patterns": [
+        {
+          "match": "[{}]",
+          "name": "punctuation.definition.attributes.jfm"
+        },
+        {
+          "match": "(=)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s}\"']+)",
+          "captures": {
+            "1": {
+              "name": "punctuation.separator.key-value.jfm"
+            },
+            "2": {
+              "name": "string.unquoted.attribute-value.jfm"
+            }
+          }
+        },
+        {
+          "match": "[A-Za-z0-9_-]+",
+          "name": "entity.other.attribute-name.jfm"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "name": "jiraiya-vscode",
+  "displayName": "JFM (jiraiya)",
+  "description": "Highlighting and validation for JIRA-Flavoured Markdown",
+  "version": "0.0.1",
+  "publisher": "rust-works",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rust-works/jiraiya-vscode.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "grammars": [
+      {
+        "scopeName": "markdown.jfm.injection",
+        "path": "./syntaxes/jfm.injection.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "jfm.validate",
+        "title": "Validate This File",
+        "category": "JFM"
+      }
+    ],
+    "configuration": {
+      "title": "JFM",
+      "properties": {
+        "jfm.path": {
+          "type": "string",
+          "default": "jiraiya",
+          "scope": "machine",
+          "markdownDescription": "The `jiraiya` executable: a name on `PATH` or an absolute path."
+        },
+        "jfm.validate": {
+          "type": "string",
+          "enum": [
+            "jfmFiles",
+            "allMarkdown",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Markdown files whose frontmatter has `type: jira`, `type: confluence` or an `instance:` URL",
+            "Every Markdown file",
+            "Only when the JFM: Validate This File command is run"
+          ],
+          "default": "jfmFiles",
+          "description": "Which files are validated as you type."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "test": "npm run compile && node --test out/test/unit/*.test.js",
+    "test:integration": "npm run compile && node out/test/integration/run.js",
+    "package": "npm run compile && vsce package"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "mocha": "^12.0.3",
+    "typescript": "^7.1.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}
