@@ -66,7 +66,16 @@ test("marks attributes, including a brace inside a quoted value", () => {
 
 test("marks emoji and decisions", () => {
   assert.deepEqual(scoped("Nice :smile:!", "constant.language.emoji.jfm"), ["smile"]);
-  assert.deepEqual(scoped("- <> Use it", "keyword.operator.decision.jfm"), ["<>"]);
+  assert.deepEqual(scoped("- <> Use it", "keyword.control.decision.jfm"), ["<>"]);
+});
+
+test("marks the attributes of an emoji, also right after a word", () => {
+  for (const source of [
+    ':rocket:{shortName=":rocket:" id="1f680"}',
+    'Hello:smile:{shortName=":smile:"}',
+  ]) {
+    assert.deepEqual(scoped(source, "entity.other.attribute-name.jfm")[0], "shortName", source);
+  }
 });
 
 test("leaves text that only looks like syntax", () => {

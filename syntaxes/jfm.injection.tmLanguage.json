@@ -81,7 +81,7 @@
           "name": "punctuation.definition.list.begin.markdown"
         },
         "2": {
-          "name": "keyword.operator.decision.jfm"
+          "name": "keyword.control.decision.jfm"
         }
       }
     },
@@ -108,18 +108,44 @@
       }
     },
     "emoji": {
-      "match": "(?<![:A-Za-z0-9])(:)([A-Za-z0-9_+-]*[A-Za-z_+-][A-Za-z0-9_+-]*)(:)(?![A-Za-z0-9])",
-      "captures": {
-        "1": {
-          "name": "punctuation.definition.directive.jfm"
+      "patterns": [
+        {
+          "match": "(:)([A-Za-z0-9_+-]*[A-Za-z_+-][A-Za-z0-9_+-]*)(:)(?=\\{[^}]*shortName=)(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.directive.jfm"
+            },
+            "2": {
+              "name": "constant.language.emoji.jfm"
+            },
+            "3": {
+              "name": "punctuation.definition.directive.jfm"
+            },
+            "4": {
+              "name": "meta.attributes.jfm",
+              "patterns": [
+                {
+                  "include": "#attribute-parts"
+                }
+              ]
+            }
+          }
         },
-        "2": {
-          "name": "constant.language.emoji.jfm"
-        },
-        "3": {
-          "name": "punctuation.definition.directive.jfm"
+        {
+          "match": "(?<![:A-Za-z0-9])(:)([A-Za-z0-9_+-]*[A-Za-z_+-][A-Za-z0-9_+-]*)(:)(?![A-Za-z0-9])",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.directive.jfm"
+            },
+            "2": {
+              "name": "constant.language.emoji.jfm"
+            },
+            "3": {
+              "name": "punctuation.definition.directive.jfm"
+            }
+          }
         }
-      }
+      ]
     },
     "block-attributes": {
       "match": "^\\s*(\\{(?:[^{}\"']|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')*\\})\\s*$",
