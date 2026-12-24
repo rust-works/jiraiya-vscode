@@ -29,7 +29,7 @@ const page = await build({
 });
 await build({
   ...common,
-  entryPoints: ["src/wysiwyg/model.ts"],
+  entryPoints: ["src/wysiwyg/bundle.ts"],
   outfile: "out/model.bundle.js",
   format: "cjs",
   platform: "node",

@@ -8,7 +8,11 @@ export type FromPage =
   | { type: "edit"; seq: number; revision: number; adf: AdfNode }
   | { type: "undo" | "redo" | "save" | "reload" }
   /** Sent after any `edit` that a `flush` caused. */
-  | { type: "flushed" };
+  | { type: "flushed" }
+  /** The page as it is after a change, kept in case the editor is closed. */
+  | { type: "draft"; revision: number; adf: AdfNode }
+  /** The page holds nothing that the file does not. */
+  | { type: "clean" };
 
 export type ToPage =
   | { type: "doc"; revision: number; adf: AdfNode; readOnly?: string; title?: string; subtitle?: string }
@@ -50,14 +54,17 @@ export function parseMessage(message: unknown): FromPage | undefined {
     case "save":
     case "reload":
     case "flushed":
+    case "clean":
       return { type };
-    case "edit": {
-      if (!isCount(seq) || !isCount(revision) || !isNode(adf, 0)) return undefined;
+    case "edit":
+    case "draft": {
+      if (!isCount(revision) || !isNode(adf, 0)) return undefined;
       const doc = adf as AdfNode;
       if (doc.type !== "doc" || !Array.isArray(doc.content) || JSON.stringify(doc).length > MAX_JSON) {
         return undefined;
       }
-      return { type, seq, revision, adf: doc };
+      if (type === "draft") return { type, revision, adf: doc };
+      return isCount(seq) ? { type, seq, revision, adf: doc } : undefined;
     }
     default:
       return undefined;

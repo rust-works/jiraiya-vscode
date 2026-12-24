@@ -11,10 +11,13 @@ import type { AdfNode } from "../../src/render";
 import { parseMessage } from "../../src/wysiwyg/messages";
 import { stringifyLike } from "../../src/wysiwyg/numbers";
 import { meaning, read, write } from "../../src/wysiwyg/session";
+import type { FromPage } from "../../src/wysiwyg/messages";
+import { Sync } from "../../src/wysiwyg/sync";
 
 const root = resolve(__dirname, "../../..");
 // The model as the page has it: bundled, with Atlassian's feature flags off.
-const { load, save } = require("../../model.bundle.js") as typeof import("../../src/wysiwyg/model");
+const { load, save, schema, sanitize, ownPaste, Fragment, Slice } = require("../../model.bundle.js") as
+  typeof import("../../src/wysiwyg/bundle");
 
 const fixture = JSON.parse(readFileSync(join(root, "test/fixtures/coverage.json"), "utf8")) as Record<
   string,
@@ -216,5 +219,134 @@ test("an older jiraiya shows the page, read only", { skip: skip || process.platf
     assert.equal(before.adf.content?.length, 1);
   } finally {
     rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// ---- What the page sends, and when ----
+
+function page() {
+  const posted: FromPage[] = [];
+  let text = "a";
+  const sync = new Sync(
+    (m) => posted.push(m),
+    () => doc(para(text)),
+  );
+  sync.loaded(1, false);
+  posted.length = 0;
+  return {
+    sync,
+    posted,
+    type: (more: string) => ((text += more), sync.changed()),
+    /** What was sent, without the drafts. */
+    sent: () => posted.filter((m) => m.type !== "draft" && m.type !== "clean").map((m) => m.type),
+    edits: () => posted.filter((m) => m.type === "edit"),
+  };
+}
+
+test("saving while an edit is out waits for what was typed since", () => {
+  const { sync, type, sent, edits } = page();
+  type("b");
+  sync.send();
+  type("c");
+  sync.request("save");
+  assert.deepEqual(sent(), ["edit"]);
+  sync.applied(1, 2);
+  assert.deepEqual(sent(), ["edit", "edit"]);
+  assert.deepEqual(edits()[1], { type: "edit", seq: 2, revision: 2, adf: doc(para("abc")) });
+  sync.applied(2, 3);
+  assert.deepEqual(sent(), ["edit", "edit", "save"]);
+});
+
+test("undo waits for what was typed, so that no edit has an old revision", () => {
+  const { sync, type, sent } = page();
+  type("b");
+  sync.send();
+  type("c");
+  sync.request("undo");
+  sync.applied(1, 2);
+  assert.deepEqual(sent(), ["edit", "edit"]);
+  sync.applied(2, 3);
+  assert.deepEqual(sent(), ["edit", "edit", "undo"]);
+  assert.equal(sync.holding, true);
+  sync.loaded(4, false);
+  assert.equal(sync.pending, false);
+  type("d");
+  sync.send();
+  assert.equal((sync as unknown as { revision: number }).revision, 4);
+});
+
+test("a draft goes with every change, until the file has it", () => {
+  const { sync, type, posted } = page();
+  type("b");
+  assert.deepEqual(posted, [{ type: "draft", revision: 1, adf: doc(para("ab")) }]);
+  sync.send();
+  sync.rejected(1);
+  assert.ok(!posted.some((m) => m.type === "clean"), "what was refused is still a draft");
+  type("c");
+  sync.send();
+  sync.applied(2, 2);
+  assert.deepEqual(posted.at(-1), { type: "clean" });
+});
+
+test("undo asked for before a refusal is not passed on to the file's history", () => {
+  const { sync, type, sent } = page();
+  type("b");
+  sync.send();
+  sync.request("undo");
+  sync.request("save");
+  sync.rejected(1);
+  assert.deepEqual(sent(), ["edit", "save"]);
+});
+
+// ---- The clipboard ----
+
+test("from another program only plain formatting is pasted", () => {
+  const { nodes, marks } = schema;
+  const hostile = new Slice(
+    Fragment.from([
+      nodes.extension.create({ extensionType: "com.atlassian.confluence.macro.core", extensionKey: "html" }),
+      nodes.panel.create({ panelType: "info" }, nodes.paragraph.create({ localId: "x" }, [
+        nodes.mention.create({ id: "someone", text: "@Some One" }),
+        schema.text(" bold", [marks.strong.create(), marks.textColor.create({ color: "#ff0000" })]),
+        schema.text(" bad", [marks.link.create({ href: "javascript:alert(1)" })]),
+        schema.text(" good", [marks.link.create({ href: "https://example.com/", title: "t" })]),
+      ])),
+    ]),
+    0,
+    0,
+  );
+  const clean = sanitize(hostile);
+  assert.deepEqual(save(schema.nodes.doc.create(null, clean.content)).content, [
+    {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "@Some One" },
+        { type: "text", text: " bold", marks: [{ type: "strong" }] },
+        { type: "text", text: " bad" },
+        { type: "text", text: " good", marks: [{ type: "link", attrs: { href: "https://example.com/" } }] },
+      ],
+    },
+  ]);
+});
+
+test("the editor's own copy keeps its nodes, and a second one takes no localId", () => {
+  const adf = doc(para("a", { localId: "one" }), para("b"));
+  const loaded = load(adf).doc;
+  const slice = new Slice(Fragment.from(loaded.child(0)), 0, 0);
+  // Cut: it comes back as it was.
+  const without = loaded.copy(loaded.content.cut(loaded.child(0).nodeSize));
+  const moved = ownPaste(slice, without);
+  assert.deepEqual(save(without.copy(without.content.append(moved.content))).content, [adf.content![1], adf.content![0]]);
+  // Copied, and pasted before the original, which keeps its identity.
+  const copy = ownPaste(slice, loaded);
+  assert.deepEqual(save(loaded.copy(copy.content.append(loaded.content))).content, [para("a"), ...adf.content!]);
+});
+
+test("HTML comments are text, which an edit keeps", { skip }, async () => {
+  for (const text of ["one <!-- KEEP --> two\n", "<!-- KEEP -->\n\none\n", "one\n<!-- KEEP -->\n"]) {
+    const before = await read(jiraiya, text, signal);
+    const written = await write(jiraiya, text, before, type(before.adf, 0, "Q")!, signal);
+    assert.ok(written.ok);
+    assert.equal(written.text.replace("Q", ""), text);
   }
 });

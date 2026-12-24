@@ -15,7 +15,11 @@ const marks: Record<string, any> = {};
 base.spec.nodes.forEach((name: string, spec: NodeSpec) => {
   // Every block may carry whatever block mark ADF gave it.
   nodes[name] = spec.content && name !== "codeBlock" ? { ...spec, marks: "_" } : { ...spec };
+  // A soft line break is a newline in the text. Without this, ProseMirror turns
+  // it into a hard break, or a space, as soon as the block is typed in.
+  if (spec.content && /^inline|\btext\b/.test(spec.content)) nodes[name].whitespace = "pre";
 });
+delete nodes.hardBreak.linebreakReplacement;
 base.spec.marks.forEach((name: string, spec: any) => {
   marks[name] = name === "code" ? { ...spec, excludes: "code" } : spec;
 });
@@ -127,6 +131,22 @@ const markJson = (mark: Mark) => {
   const attrs = attrsOf(mark);
   return attrs ? { type: mark.type.name, attrs } : { type: mark.type.name };
 };
+
+/** A second `node`, holding `content`, which does not take its identity. */
+export function copyOf(node: PMNode, content: PMNode[]): PMNode {
+  const attrs = { ...node.attrs };
+  if (attrs.localId) {
+    const fallback = node.type.spec.attrs?.localId?.default;
+    attrs.localId = fallback === undefined ? "" : fallback;
+  }
+  const copy = node.type.create(attrs, content, node.marks);
+  const before = origAttrs.get(node.attrs);
+  if (before?.adf && !origAttrs.has(copy.attrs)) {
+    const { localId: _, ...rest } = before.adf;
+    origAttrs.set(copy.attrs, { adf: Object.keys(rest).length > 0 ? rest : undefined });
+  }
+  return copy;
+}
 
 /** The ADF of the editor's document. */
 export function save(doc: PMNode): AdfNode {

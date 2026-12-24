@@ -89,8 +89,15 @@ changes made to the file elsewhere appear in the page.
 A change is not written, and the page says why, when JFM cannot say it exactly
 (`lossy=true`), when it would rewrite the whole document, when the result would
 not pass validation, or when it would read differently from what is shown. What
-you typed stays on screen. The same holds when the file changes while you have
-typing that is not yet in it.
+you typed stays on screen, where undo and redo then work on it alone. The same
+holds when the file changes while you have typing that is not yet in it.
+
+Closing the editor writes typing that has not reached the file, and opens the
+file to show it. What cannot be written goes to a new untitled document.
+
+A copy made in the editor pastes as it was. From anywhere else only plain
+formatting is pasted: headings, lists, tasks, tables, quotes, code, bold,
+italic, underline, strikethrough and `http`, `https` and `mailto` links.
 
 The view is read-only when the file does not already pass validation, when the
 workspace is not trusted, when the file system is read-only, and with a jiraiya
@@ -130,8 +137,9 @@ in `out/webview/THIRD_PARTY_NOTICES.txt` in the package.
   statuses, dates or panels. Use the text editor for those.
 - Pausing on an empty line in the WYSIWYG editor writes `::paragraph`, which is
   how JFM says an empty paragraph.
-- Closing the WYSIWYG editor drops what it could not write, and typing from the
-  last third of a second.
+- Quitting VS Code or reloading its window can drop what the WYSIWYG editor has
+  not yet written.
+- Macros, mentions and the like copied from another file's editor paste as text.
 - It reads the whole document after every pause, so very large pages lag.
 
 ## Development

@@ -3,16 +3,19 @@
 //
 // What has been typed and is not in the file is never replaced without asking.
 import { baseKeymap, chainCommands, exitCode, setBlockType } from "@atlaskit/editor-prosemirror/commands";
+import { history, redo, redoDepth, undo } from "@atlaskit/editor-prosemirror/history";
 import { keymap } from "@atlaskit/editor-prosemirror/keymap";
-import type { Node as PMNode } from "@atlaskit/editor-prosemirror/model";
+import type { Node as PMNode, Slice } from "@atlaskit/editor-prosemirror/model";
 import { EditorState, Selection } from "@atlaskit/editor-prosemirror/state";
 import { EditorView } from "@atlaskit/editor-prosemirror/view";
 import type { Command } from "prosemirror-state";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, goToNextCell, tableEditing } from "prosemirror-tables";
 import type { AdfNode } from "../src/render";
+import { ownPaste, sanitize } from "../src/wysiwyg/clipboard";
 import type { FromPage, ToPage } from "../src/wysiwyg/messages";
 import { load, save, schema } from "../src/wysiwyg/model";
+import { Sync } from "../src/wysiwyg/sync";
 import { splitItem, toggleFormat } from "./commands";
 import { markViews, nodeViews } from "./views";
 
@@ -23,21 +26,21 @@ const vscode = acquireVsCodeApi();
 const byId = (id: string) => document.getElementById(id)!;
 
 let view: EditorView | undefined;
-let revision = 0;
-let readOnly = true;
-/** The number of the edit that has not been answered. */
-let waiting: number | undefined;
-let sent = 0;
-/** There is typing that has not been sent. */
-let unsent = false;
-/** The last edit was refused, so the page says what the file does not. */
-let refused = false;
-/** The file changed under the page, so nothing more may be written from it. */
-let conflict = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** The last copy made here, and its HTML, to know it when it is pasted. */
+let copied: { slice: Slice; html: string } | undefined;
+let copying: Slice | undefined;
+/** The last undo was the page's own, so redo is too. */
+let undoneHere = false;
+let focused = false;
 
-/** Whether the page holds something that is not in the file. */
-const pending = () => unsent || refused || conflict || waiting !== undefined;
+const sync = new Sync(
+  (message) => vscode.postMessage(message),
+  () => save(view!.state.doc),
+);
+
+/** Clipboard HTML without what a browser adds around it. */
+const bare = (html: string) => new DOMParser().parseFromString(html, "text/html").body.innerHTML;
 
 function notice(text: string | undefined, discard = false): void {
   byId("notice").hidden = !text;
@@ -47,16 +50,27 @@ function notice(text: string | undefined, discard = false): void {
 
 function send(): void {
   clearTimeout(timer);
-  if (!view || !unsent || waiting !== undefined || readOnly || conflict) return;
-  unsent = false;
-  waiting = ++sent;
-  vscode.postMessage({ type: "edit", seq: waiting, revision, adf: save(view.state.doc) });
+  sync.send();
 }
 
 function changed(): void {
-  unsent = true;
+  sync.changed();
   clearTimeout(timer);
   timer = setTimeout(send, DELAY_MS);
+}
+
+/** Editable unless read-only, or waiting to see what an undo gives. */
+function refresh(): void {
+  byId("toolbar").hidden = sync.readOnly;
+  if (!view) return;
+  const editable = !sync.readOnly && !sync.holding;
+  // What stops being editable loses the focus, which must come back.
+  if (!editable && view.hasFocus()) focused = true;
+  view.setProps({ editable: () => !sync.readOnly && !sync.holding });
+  if (editable && focused) {
+    focused = false;
+    view.focus();
+  }
 }
 
 const br: Command = chainCommands(exitCode, (state, dispatch) => {
@@ -86,7 +100,9 @@ const commands: Record<string, Command> = {
   columnDelete: deleteColumn,
 };
 
+// Only used while the page holds what the file does not: see `undoOrRedo`.
 const plugins = () => [
+  history(),
   keymap({
     "Mod-b": commands.bold,
     "Mod-i": commands.italic,
@@ -108,8 +124,18 @@ function create(doc: PMNode): EditorView {
     markViews,
     // So that ProseMirror's own style sheet passes the content security policy.
     ...({ styleNonce: nonce } as object),
-    editable: () => !readOnly,
+    editable: () => !sync.readOnly && !sync.holding,
     attributes: { "aria-label": "Document", spellcheck: "false" },
+    transformCopied: (slice) => (copying = slice),
+    // A drag within the page moves its own nodes.
+    transformPasted: (slice) => (created.dragging ? slice : sanitize(slice)),
+    handlePaste: (target, event) => {
+      const html = event.clipboardData?.getData("text/html");
+      if (!copied || !html || bare(html) !== copied.html) return false;
+      const own = ownPaste(copied.slice, target.state.doc);
+      target.dispatch(target.state.tr.replaceSelection(own).scrollIntoView().setMeta("paste", true));
+      return true;
+    },
     dispatchTransaction(tr) {
       created.updateState(created.state.apply(tr));
       if (tr.docChanged && !tr.getMeta("fromFile")) changed();
@@ -140,35 +166,34 @@ function replace(adf: AdfNode): void {
   };
   const middle = doc.content.cut(offset(doc, head), offset(doc, doc.childCount - tail));
   const { anchor } = view.state.selection;
-  const tr = view.state.tr.replaceWith(offset(old, head), offset(old, old.childCount - tail), middle);
-  tr.setSelection(Selection.near(tr.doc.resolve(Math.min(anchor, tr.doc.content.size))));
-  view.dispatch(tr.setMeta("fromFile", true));
-}
-
-function lock(value: boolean): void {
-  readOnly = value;
-  byId("toolbar").hidden = value;
-  view?.setProps({ editable: () => !readOnly });
+  const from = offset(old, head);
+  const to = offset(old, old.childCount - tail);
+  const tr = view.state.tr.replaceWith(from, to, middle);
+  // A cursor in what was replaced stays in it, though it may have become shorter.
+  const at = anchor < from ? anchor : anchor > to ? tr.mapping.map(anchor) : Math.min(anchor, from + middle.size);
+  tr.setSelection(Selection.near(tr.doc.resolve(Math.min(at, tr.doc.content.size)), -1));
+  view.dispatch(tr.setMeta("fromFile", true).setMeta("addToHistory", false));
 }
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
   switch (data.type) {
     case "doc": {
+      // The file is as it was when the page last agreed with it.
+      if (view && sync.pending && data.revision === sync.revision) break;
       // The page keeps what the file has not taken, until it is told to drop it.
       const same = view && JSON.stringify(save(view.state.doc).content) === JSON.stringify(data.adf.content);
-      if (pending() && !same) {
+      if (sync.pending && !same) {
         clearTimeout(timer);
-        conflict = true;
-        waiting = undefined;
+        sync.diverged();
+        refresh();
         notice("The file has changed. What you typed here is not in it, and will not be written. Copy what you need first.", true);
         break;
       }
       clearTimeout(timer);
-      unsent = refused = conflict = false;
-      waiting = undefined;
-      revision = data.revision;
-      lock(data.readOnly !== undefined);
+      undoneHere = false;
       replace(data.adf);
+      sync.loaded(data.revision, data.readOnly !== undefined);
+      refresh();
       byId("title").hidden = !data.title && !data.subtitle;
       byId("page-title").textContent = data.title ?? "";
       byId("subtitle").textContent = data.subtitle ?? "";
@@ -176,48 +201,66 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
       break;
     }
     case "failed":
-      if (pending()) conflict = true;
-      lock(true);
-      notice(data.reason, conflict);
+      if (sync.pending) sync.diverged();
+      sync.readOnly = true;
+      sync.holding = false;
+      refresh();
+      notice(data.reason, sync.conflict);
       break;
     case "applied":
-      // Only the answer to the edit that is waiting counts.
-      if (data.seq !== waiting) break;
-      waiting = undefined;
-      revision = data.revision;
-      refused = false;
-      notice(undefined);
-      send();
+      if (sync.applied(data.seq, data.revision)) notice(undefined);
+      refresh();
       break;
     case "refused":
-      if (data.seq !== waiting) break;
-      waiting = undefined;
-      refused = true;
-      notice(`Not written to the file: ${data.reason}`, true);
-      // What was typed since may have put it right.
-      send();
+      if (sync.rejected(data.seq)) notice(`Not written to the file: ${data.reason}`, true);
+      refresh();
       break;
     case "flush":
-      send();
-      vscode.postMessage({ type: "flushed" });
+      clearTimeout(timer);
+      sync.request("flushed");
       break;
   }
 });
 
-function discard(): void {
+byId("discard").addEventListener("click", () => {
   clearTimeout(timer);
-  unsent = refused = conflict = false;
-  waiting = undefined;
+  sync.drop();
   notice(undefined);
   vscode.postMessage({ type: "reload" });
+});
+
+/**
+ * Undo of what the file never had is the page's: VS Code's would take back an
+ * earlier change. It goes step by step, and can be redone.
+ */
+function undoOrRedo(type: "undo" | "redo"): void {
+  if (!view) return;
+  const here = type === "undo" ? sync.refused || sync.conflict : undoneHere && redoDepth(view.state) > 0;
+  if (here) {
+    undoneHere = true;
+    (type === "undo" ? undo : redo)(view.state, view.dispatch);
+    return;
+  }
+  undoneHere = false;
+  clearTimeout(timer);
+  sync.request(type);
+  refresh();
 }
-byId("discard").addEventListener("click", discard);
+
+// After ProseMirror has filled the clipboard.
+for (const type of ["copy", "cut"]) {
+  window.addEventListener(type, (event) => {
+    const html = (event as ClipboardEvent).clipboardData?.getData("text/html");
+    if (copying && html) copied = { slice: copying, html: bare(html) };
+    copying = undefined;
+  });
+}
 
 // The selection stays in the document.
 byId("toolbar").addEventListener("mousedown", (event) => event.preventDefault());
 byId("toolbar").addEventListener("click", (event) => {
   const name = (event.target as Element).closest("button")?.dataset.command;
-  if (!name || !view || readOnly) return;
+  if (!name || !view || sync.readOnly || sync.holding) return;
   commands[name]?.(view.state, view.dispatch, view);
   view.focus();
 });
@@ -236,16 +279,14 @@ window.addEventListener(
     if (!type) return;
     event.preventDefault();
     event.stopPropagation();
-    // A change that the file refused is undone here: the file never had it.
-    if (type === "undo" && (refused || conflict)) discard();
-    else {
-      send();
-      vscode.postMessage({ type });
-    }
+    if (type === "save") {
+      clearTimeout(timer);
+      sync.request("save");
+    } else undoOrRedo(type);
   },
   true,
 );
-// The page's own undo would put back what ProseMirror does not know of.
+// The browser's own undo would put back what ProseMirror does not know of.
 window.addEventListener(
   "beforeinput",
   (event) => {

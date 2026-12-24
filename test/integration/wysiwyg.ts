@@ -76,8 +76,146 @@ exec '${real}' "$@"
     await shows(`/^Not written to the file: JFM cannot say/.test(${notice})`, true);
     assert.equal(document.getText(), text);
     await shows("document.querySelector('.ProseMirror h1').textContent.endsWith(' kept')", true);
+    // Undo takes back one step of the page's own, and redo gives it again.
+    await sleep(700);
+    await at(".ProseMirror h1", type(" more"));
+    await shows(`${heading}.endsWith(' kept more')`, true);
+    await inEditor(`(() => { ${press("z", true)}; return true; })()`);
+    await shows(`${heading}.endsWith(' kept')`, true);
+    await inEditor(`(() => { ${press("y", true)}; return true; })()`);
+    await shows(`${heading}.endsWith(' kept more')`, true);
+    await sleep(700);
+    assert.equal(document.getText(), text);
     await inEditor("(document.getElementById('discard').click(), true)");
     await shows("document.querySelector('.ProseMirror h1').textContent.endsWith(' kept')", false);
+  } finally {
+    await config.update("path", before, vscode.ConfigurationTarget.Global);
+    rmSync(folder, { recursive: true, force: true });
+    await sleep(1000);
+  }
+}
+
+const heading = "document.querySelector('.ProseMirror h1').textContent";
+const paragraphs = "[...document.querySelectorAll('.ProseMirror > p')]";
+
+/** Replaces the whole file, and waits for the page to show `expression`. */
+async function reset(document: vscode.TextDocument, content: string, expression: string): Promise<void> {
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), content);
+  await vscode.workspace.applyEdit(edit);
+  await shows(expression, true);
+}
+
+const select = (selector: string) =>
+  `(() => { const s = document.getSelection(); const e = document.querySelector(${JSON.stringify(selector)}); ` +
+  "document.querySelector('.ProseMirror').focus(); s.selectAllChildren(e); " +
+  "document.dispatchEvent(new Event('selectionchange')); return true; })()";
+
+const clip = (type: string) =>
+  `document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('${type}', ` +
+  "{ clipboardData: window.jfmClipboard, bubbles: true, cancelable: true }))";
+
+/** Pasted HTML is not taken for ADF, and the editor's own copy is not remade. */
+async function clipboard(document: vscode.TextDocument): Promise<void> {
+  await reset(document, "- [ ] one\n\nend\n", `${paragraphs}.some((p) => p.textContent === 'end')`);
+  const attack =
+    '<div data-node-type="extension" data-extension-type="com.atlassian.confluence.macro.core" ' +
+    'data-extension-key="html" data-parameters="{}">x</div>' +
+    '<p>plain <span data-mention-id="abc" data-user-type="DEFAULT">@Evil</span> <b>bold</b></p>';
+  await at(
+    ".ProseMirror > p",
+    `const data = new DataTransfer(); data.setData('text/html', ${JSON.stringify(attack)}); ` +
+      "data.setData('text/plain', 'x'); window.jfmClipboard = data; " + clip("paste"),
+  );
+  await eventually(() => document.getText().includes("bold"), true, "pasted");
+  assert.ok(!/extension|:mention|\{id=abc/.test(document.getText()), document.getText());
+
+  // A task with a localId of its own, copied and pasted at the end.
+  const id = "0f6c2a1e-1111-2222-3333-444455556666";
+  await reset(document, `- [ ] one {localId=${id}}\n\nend\n`, `${paragraphs}.some((p) => p.textContent === 'end')`);
+  const original = document.getText();
+  await inEditor(select(".task-content"));
+  await sleep(200);
+  await inEditor(`(() => { window.jfmClipboard = new DataTransfer(); ${clip("copy")}; return true; })()`);
+  await at(".ProseMirror > p", clip("paste"));
+  await eventually(() => document.getText() !== original, true, "copied");
+  const uuids = document.getText().match(/[0-9a-f]{8}-[0-9a-f-]{27}/g) ?? [];
+  assert.deepEqual([...new Set(uuids)], uuids.length ? [id] : [], document.getText());
+  assert.equal(uuids.length, 1, document.getText());
+}
+
+/** Typing beside a comment, or a soft line break, keeps both. */
+async function softBreaks(document: vscode.TextDocument): Promise<void> {
+  await reset(document, "one <!-- KEEP --> two\nthree <!-- TOO -->\n", `${paragraphs}[0]?.textContent.startsWith('one <!--')`);
+  await at(".ProseMirror > p", type(" four"));
+  await textBecomes(document, "one <!-- KEEP --> two\nthree <!-- TOO --> four\n");
+}
+
+/** Saving while an edit is being written takes what was typed after it too. */
+async function whileWriting(document: vscode.TextDocument, file: string): Promise<void> {
+  if (process.platform === "win32") return;
+  await reset(document, "start\n", `${paragraphs}[0]?.textContent === 'start'`);
+  await slowly(async () => {
+    await at(".ProseMirror > p", type(" one"));
+    await sleep(500);
+    await at(".ProseMirror > p", `${type(" two")}; ${press("s", true)}`);
+    await eventually(() => readFileSync(file, "utf8"), "start one two\n", "saved");
+    await shows(notice, "");
+  });
+}
+
+/** Closing at once after typing loses nothing. */
+async function closing(uri: vscode.Uri): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(uri);
+  await document.save();
+  const text = document.getText();
+  await at(".ProseMirror > p", type(" last"));
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  await textBecomes(document, text.replace("two", "two last"));
+  assert.equal(document.isDirty, true);
+  await document.save();
+}
+
+/** What could not be written goes to a new document when the editor closes. */
+async function closingRefused(uri: vscode.Uri): Promise<void> {
+  if (process.platform === "win32") return;
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  await vscode.commands.executeCommand("jfm.openWysiwyg", uri);
+  await shows("!!document.querySelector('.ProseMirror > p')", true);
+  const document = await vscode.workspace.openTextDocument(uri);
+  const text = document.getText();
+  const lossy =
+    'if [ "$2" = splice ] && [ "$3" != --help ]; then\n' +
+    '  echo "splice: merged=0 rendered=1 added_or_removed=0 full_rewrite=false lossy=true" >&2; exit 0\nfi';
+  await withJiraiya(lossy, async () => {
+    await at(".ProseMirror > p", type(" unwritable"));
+    await shows(`/^Not written/.test(${notice})`, true);
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    const copy = () =>
+      vscode.workspace.textDocuments.some((d) => d.isUntitled && d.getText().includes("two last unwritable"));
+    await eventually(copy, true, "the draft");
+    assert.equal(document.getText(), text);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+}
+
+/** Runs `work` with a jiraiya whose splice takes a second and a half. */
+async function slowly(work: () => Promise<void>): Promise<void> {
+  await withJiraiya('[ "$2" = splice ] && [ "$3" != --help ] && sleep 1.5', work);
+}
+
+/** Runs `work` with a jiraiya that runs `first` and then itself. */
+async function withJiraiya(first: string, work: () => Promise<void>): Promise<void> {
+  const config = vscode.workspace.getConfiguration("jfm");
+  const before = config.inspect<string>("path")?.globalValue;
+  const real = vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");
+  const folder = mkdtempSync(join(tmpdir(), "jfm-wrap-"));
+  try {
+    const wrapper = join(folder, "jiraiya");
+    writeFileSync(wrapper, `#!/bin/sh\n${first}\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    await config.update("path", wrapper, vscode.ConfigurationTarget.Global);
+    await sleep(1000);
+    await work();
   } finally {
     await config.update("path", before, vscode.ConfigurationTarget.Global);
     rmSync(folder, { recursive: true, force: true });
@@ -148,6 +286,8 @@ export async function wysiwyg(canSplice: boolean): Promise<void> {
       text = text.replace("three!", "three");
       assert.equal(document.getText(), text);
       await shows("document.querySelector('.ProseMirror .task:nth-child(3) .task-content').textContent", "three");
+      // And what is typed next goes where the cursor was.
+      await shows("document.activeElement === document.querySelector('.ProseMirror')", true);
       console.log("undo: done by VS Code");
     } else console.log("undo: not run, the window has no focus");
 
@@ -195,12 +335,25 @@ export async function wysiwyg(canSplice: boolean): Promise<void> {
     await eventually(() => readFileSync(file, "utf8").includes(" now"), true, "saved");
     assert.ok(readFileSync(file, "utf8").includes("Some  *odd*   spacing.\n\n::card[https://example.com/]{width=100.0}\n"));
 
+    // The cursor stays in its block when an edit from outside shortens it.
+    await reset(document, "# Long heading\n\nnext\n", `${heading} === 'Long heading'`);
+    await at(".ProseMirror h1", "0");
+    await reset(document, "# Short\n\nnext\n", `${heading} === 'Short'`);
+    await inEditor(`(() => { ${type("!")}; return true; })()`);
+    await textBecomes(document, "# Short!\n\nnext\n");
+
     // The policy stops a script even if one got into the page.
     await inEditor(
       "(document.body.append(Object.assign(document.createElement('script'), " +
         "{ textContent: 'document.body.id = `ran`' })), true)",
     );
     await shows("document.body.id", "");
+
+    await clipboard(document);
+    await softBreaks(document);
+    await whileWriting(document, file);
+    await closing(uri);
+    await closingRefused(uri);
     await document.save();
   } finally {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");

@@ -3,10 +3,13 @@
 // replaces what differs. Nothing is saved for the user.
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import { runFromAdf } from "../convert";
 import { changedRange } from "../edit";
+import type { AdfNode } from "../render";
 import { pageTitle } from "../title";
 import { FromPage, parseMessage, ToPage } from "./messages";
-import { read, Reading, write } from "./session";
+import { stringifyLike } from "./numbers";
+import { meaning, read, Reading, write } from "./session";
 
 export const VIEW_TYPE = "jfm.wysiwyg";
 const DEBOUNCE_MS = 200;
@@ -37,6 +40,11 @@ export function registerWysiwyg(context: vscode.ExtensionContext): void {
 
 class Editor {
   private readonly abort = new AbortController();
+  private closed = false;
+  /** What the page holds that may not be in the file. */
+  private draft: { revision: number; adf: AdfNode } | undefined;
+  /** The versions that the page's document may be written over. */
+  private lineage = new Set<number>();
   /** What the page was last given or had accepted, and the version it was. */
   private current: { version: number; text: string; reading: Reading } | undefined;
   /** Work is done one piece at a time, in order. */
@@ -76,19 +84,30 @@ class Editor {
       vscode.workspace.onDidGrantWorkspaceTrust(() => this.reload()),
     ];
     panel.onDidDispose(() => {
+      this.closed = true;
       clearTimeout(this.timer);
-      this.abort.abort();
       this.flushed?.();
       subscriptions.forEach((s) => s.dispose());
+      // After the edits already sent, which are still written.
+      this.enqueue(() => this.rescue());
     });
     webview.html = shell(webview, scripts, media);
   }
 
   private obey(message: FromPage): void {
     switch (message.type) {
-      case "ready":
       case "reload":
+        this.draft = undefined;
         this.reload();
+        break;
+      case "ready":
+        this.reload();
+        break;
+      case "draft":
+        this.draft = { revision: message.revision, adf: message.adf };
+        break;
+      case "clean":
+        this.draft = undefined;
         break;
       case "edit":
         this.enqueue(() => this.apply(message));
@@ -98,10 +117,16 @@ class Editor {
       case "save":
         // After the edits sent before it.
         this.enqueue(async () => {
-          if (!this.panel.active) return;
-          // Saving is not awaited: it waits for this queue.
-          if (message.type === "save") void this.document.save();
-          else await vscode.commands.executeCommand(message.type);
+          if (this.closed) return;
+          if (message.type === "save") {
+            // Not awaited: saving waits for this queue.
+            if (this.panel.active) void this.document.save();
+            return;
+          }
+          if (this.panel.active) await vscode.commands.executeCommand(message.type);
+          // The page waits for this, whether or not anything changed.
+          clearTimeout(this.timer);
+          await this.show();
         });
         break;
       case "flushed":
@@ -112,17 +137,16 @@ class Editor {
 
   private enqueue(work: () => Promise<void>): void {
     this.queue = this.queue.then(async () => {
-      if (this.abort.signal.aborted) return;
       try {
         await work();
       } catch (error) {
-        if (!this.abort.signal.aborted) this.post({ type: "failed", reason: (error as Error).message });
+        this.post({ type: "failed", reason: (error as Error).message });
       }
     });
   }
 
   private post(message: ToPage): void {
-    if (!this.abort.signal.aborted) void this.panel.webview.postMessage(message);
+    if (!this.closed) void this.panel.webview.postMessage(message);
   }
 
   private command(): string {
@@ -144,6 +168,7 @@ class Editor {
   }
 
   private async show(): Promise<void> {
+    if (this.closed) return;
     const { version } = this.document;
     const text = this.document.getText();
     const command = this.command();
@@ -162,6 +187,8 @@ class Editor {
     }
     reading.readOnly = this.locked() ?? reading.readOnly;
     this.current = { version, text, reading };
+    // A draft from before this text is not to be written over it.
+    this.lineage = new Set([version]);
     this.post({ type: "doc", revision: version, adf: reading.adf, readOnly: reading.readOnly, ...pageTitle(text) });
   }
 
@@ -177,7 +204,6 @@ class Editor {
     if (locked) return refuse(locked);
 
     const written = await write(this.command(), before.text, before.reading, adf, this.abort.signal);
-    if (this.abort.signal.aborted) return;
     if (!written.ok) return refuse(written.reason);
     if (this.document.version !== revision) return stale();
     if (written.text !== before.text) {
@@ -196,7 +222,61 @@ class Editor {
       }
     }
     this.current = { version: this.document.version, text: written.text, reading: written.reading };
+    this.lineage.add(this.document.version);
+    // Written after the editor went: it must not be left out of sight.
+    if (this.closed && written.text !== before.text) await this.surface();
     this.post({ type: "applied", seq, revision: this.document.version });
+  }
+
+  private async surface(): Promise<void> {
+    await vscode.window.showTextDocument(this.document.uri, { preview: false });
+    void vscode.window.showWarningMessage(
+      "Typing that had not reached the file when its editor closed has been written to it. It is not saved.",
+    );
+  }
+
+  /**
+   * Keeps what was typed and not written when the editor closed: in the file
+   * if it can be, or else in a new untitled document.
+   */
+  private async rescue(): Promise<void> {
+    const draft = this.draft;
+    const before = this.current;
+    this.draft = undefined;
+    if (!draft || (before && meaning(draft.adf) === meaning(before.reading.adf))) return;
+    const command = this.command();
+    let reason = this.locked() ?? before?.reading.readOnly;
+    if (!before) reason ??= "The file could not be read.";
+    else if (!this.lineage.has(draft.revision) || this.document.version !== before.version) {
+      reason ??= "The file had changed.";
+    }
+    if (before && !reason) {
+      const written = await write(command, before.text, before.reading, draft.adf, this.abort.signal);
+      if (!written.ok) reason = written.reason;
+      else if (written.text === before.text) return;
+      else {
+        const change = changedRange(before.text, written.text);
+        const document = await vscode.workspace.openTextDocument(this.document.uri);
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(
+          document.uri,
+          new vscode.Range(document.positionAt(change.start), document.positionAt(change.end)),
+          change.text,
+        );
+        if (document.getText() === before.text && (await vscode.workspace.applyEdit(edit))) {
+          return this.surface();
+        }
+        reason = "The file had changed.";
+      }
+    }
+    const json = before ? stringifyLike(draft.adf, before.reading.json) : JSON.stringify(draft.adf);
+    const jfm = await runFromAdf(command, json, this.abort.signal);
+    const content = jfm.exitCode === 0 ? jfm.stdout : json;
+    const copy = await vscode.workspace.openTextDocument({ language: "markdown", content });
+    await vscode.window.showTextDocument(copy, { preview: false });
+    void vscode.window.showWarningMessage(
+      `What you typed could not be written to the file, so it is in this new document. ${reason}`,
+    );
   }
 
   /** Waits, for a while, for what has been typed to reach the document. */

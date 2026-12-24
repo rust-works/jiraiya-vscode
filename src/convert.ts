@@ -52,6 +52,11 @@ export async function runSplice(
   }
 }
 
+/** The JFM for `json`, which is ADF. */
+export function runFromAdf(command: string, json: string, signal: AbortSignal): Promise<Run> {
+  return run(command, ["convert", "from-adf"], json, signal);
+}
+
 /** Whether this jiraiya has `convert splice`, without which nothing can be saved. */
 export async function canSplice(command: string, signal: AbortSignal): Promise<boolean> {
   return (await run(command, ["convert", "splice", "--help"], "", signal)).exitCode === 0;

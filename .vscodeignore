@@ -11,3 +11,6 @@ webview/**
 build.mjs
 out/model.bundle.js
 out/src/wysiwyg/model.js
+out/src/wysiwyg/bundle.js
+out/src/wysiwyg/clipboard.js
+out/src/wysiwyg/sync.js
