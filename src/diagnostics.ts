@@ -11,12 +11,12 @@ export interface Problem {
 }
 
 /** The lines of `text`, without a byte-order mark or line endings. */
-function splitLines(text: string): string[] {
+export function splitLines(text: string): string[] {
   return text.replace(/^\uFEFF/, "").split(/\r?\n/);
 }
 
 /** The indices of the `---` lines around the frontmatter, if there is any. */
-function frontmatter(lines: string[]): { open: number; close: number } | undefined {
+export function frontmatter(lines: string[]): { open: number; close: number } | undefined {
   const open = lines.findIndex((l) => l.trim() !== "");
   if (open < 0 || lines[open].trimEnd() !== "---") return undefined;
   const close = lines.findIndex((l, i) => i > open && l.trimEnd() === "---");
