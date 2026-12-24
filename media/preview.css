@@ -233,7 +233,7 @@ code {
 
 .layout { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 12px; }
 .column { display: flex; flex-direction: column; min-width: 0; }
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .layout { flex-direction: column; flex-wrap: nowrap; }
   .layout > .column { flex: none !important; }
 }

@@ -42,7 +42,7 @@ The preview contacts nothing except the `https:` address of an external image.
 Some things are therefore only labelled:
 
 - Attachments show their name, and cards their address.
-- Macros show their name and parameters. Only the table of contents is built.
+- Macros show their name and parameters. Only the table of contents is built, up to five on a page.
 - Local images show if they are in the workspace folder, or beside the document
   when it is in none.
 - A link to a page by a relative address is not followed.

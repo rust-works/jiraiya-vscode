@@ -38,7 +38,7 @@ export function runToAdf(
     child.stderr.on("data", (chunk: string) => (stderr += chunk));
     child.on("error", reject);
     child.on("close", (code, killedBy) => {
-      if (code === null) reject(new Error(`jiraiya was stopped by ${killedBy}`));
+      if (code === null) reject(new Error(`it was stopped by ${killedBy}, after at most 10 s`));
       else resolve({ exitCode: code, stdout, stderr });
     });
     // A child that exits early closes the pipe; `close` reports the failure.

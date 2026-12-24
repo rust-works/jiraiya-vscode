@@ -127,9 +127,9 @@ class Preview {
       try {
         run = await runToAdf(command, text, this.abort.signal, { validate: false });
       } catch (error) {
-        throw new Error(
-          `Could not run \`${command}\`: ${(error as Error).message}. Install jiraiya, or set jfm.path.`,
-        );
+        const { code, message } = error as NodeJS.ErrnoException;
+        const advice = code === "ENOENT" || code === "EACCES" ? " Install jiraiya, or set jfm.path." : "";
+        throw new Error(`Could not run \`${command}\`: ${message}.${advice}`);
       }
       if (run.exitCode === 0) {
         const adf = JSON.parse(run.stdout) as AdfNode;

@@ -6,6 +6,8 @@
   /** @type {{ scroll?: number, open?: string[] }} */
   let saved = vscode.getState() ?? {};
   let restored = false;
+  /** Where to scroll back to, until the images above it have their height. */
+  let wanted;
 
   /** The expands, each with a key that survives an edit elsewhere in the page. */
   const expands = () => {
@@ -21,11 +23,22 @@
   const save = () => {
     if (!restored) return;
     saved = {
-      scroll: window.scrollY,
+      scroll: wanted ?? window.scrollY,
       open: expands().filter((e) => e.element.open).map((e) => e.key),
     };
     vscode.setState(saved);
   };
+
+  const restore = () => {
+    if (wanted === undefined) return;
+    window.scrollTo(0, wanted);
+    if ([...content.querySelectorAll("img")].every((image) => image.complete)) wanted = undefined;
+  };
+
+  // The reader has taken over, so stop putting the page back.
+  for (const type of ["wheel", "pointerdown", "keydown", "touchstart"]) {
+    window.addEventListener(type, () => (wanted = undefined), { passive: true });
+  }
 
   window.addEventListener("message", ({ data }) => {
     if (typeof data.html === "string") {
@@ -34,8 +47,9 @@
       content.innerHTML = data.html;
       const open = new Set(saved.open);
       for (const e of expands()) e.element.open = open.has(e.key);
-      window.scrollTo(0, saved.scroll ?? 0);
+      wanted = saved.scroll ?? 0;
       restored = true;
+      restore();
     }
     error.textContent = data.error ?? "";
     error.hidden = !data.error;
@@ -44,6 +58,8 @@
 
   window.addEventListener("scroll", save, { passive: true });
   content.addEventListener("toggle", save, true);
+
+  content.addEventListener("load", restore, true);
 
   // An image that is missing, or that the network does not give.
   content.addEventListener(
@@ -54,6 +70,7 @@
       note.className = "placeholder-inline";
       note.textContent = `Image not loaded: ${target.alt || target.getAttribute("src")}`;
       target.replaceWith(note);
+      restore();
     },
     true,
   );

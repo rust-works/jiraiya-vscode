@@ -282,3 +282,26 @@ test("asks only for images inside the document's folders", () => {
   // The caller checks these against the folder.
   assert.equal(localImagePath("%2e%2e/a.png"), "../a.png");
 });
+
+test("does not multiply tables of contents by headings", () => {
+  const toc = { type: "extension", attrs: { extensionType: "com.atlassian.confluence.macro.core", extensionKey: "toc" } };
+  const heading = { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "a" }] };
+  const html = renderAdf({
+    type: "doc",
+    content: [...Array(2000).fill(0).map(() => ({ ...toc })), ...Array(2000).fill(0).map(() => ({ ...heading }))],
+  });
+  assert.equal(html.split('<nav class="toc"').length - 1, 5);
+  assert.ok(html.length < 1_000_000, String(html.length));
+});
+
+test("numbers many repeats of one heading quickly and apart", () => {
+  const content = Array.from({ length: 20_000 }, () => ({
+    type: "heading",
+    attrs: { level: 1 },
+    content: [{ type: "text", text: "a" }],
+  }));
+  const started = Date.now();
+  const html = renderAdf({ type: "doc", content });
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(new Set(html.match(/id="[^"]*"/g)).size, 20_000);
+});

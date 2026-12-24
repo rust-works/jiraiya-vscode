@@ -32,6 +32,8 @@ interface Context {
   options: RenderOptions;
   ids: Map<AdfNode, string>;
   headings: Heading[];
+  /** Tables of contents met so far. */
+  tocs: number;
 }
 
 type Attrs = Record<string, unknown>;
@@ -131,7 +133,12 @@ function anchorId(text: string): string {
   return "h-" + text.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
 }
 
-function collectAnchors(node: AdfNode, cx: Context, used = new Set<string>()): void {
+function collectAnchors(
+  node: AdfNode,
+  cx: Context,
+  used = new Set<string>(),
+  next = new Map<string, number>(),
+): void {
   const attrs = node.attrs ?? {};
   let name: string | undefined;
   if (node.type === "heading") name = plainText(node);
@@ -139,26 +146,40 @@ function collectAnchors(node: AdfNode, cx: Context, used = new Set<string>()): v
   if (name !== undefined) {
     const base = anchorId(name);
     let id = base;
-    for (let n = 1; used.has(id); n++) id = `${base}-${n}`;
+    // Start where the last repeat of this name stopped, or many are quadratic.
+    let n = next.get(base) ?? 1;
+    while (used.has(id)) id = `${base}-${n++}`;
+    next.set(base, n);
     used.add(id);
     cx.ids.set(node, id);
     if (node.type === "heading" && name.trim()) {
       cx.headings.push({ id, level: headingLevel(attrs), text: name.trim() });
     }
   }
-  for (const child of node.content ?? []) collectAnchors(child, cx, used);
+  for (const child of node.content ?? []) collectAnchors(child, cx, used, next);
 }
 
 const headingLevel = (attrs: Attrs) => Math.trunc(num(attrs.level, 1, 6) ?? 1);
 
+// A page's output must not grow as the product of two things it repeats.
+const MAX_TOCS = 5;
+const MAX_TOC_ENTRIES = 500;
+const MAX_COLUMNS = 200;
+const MAX_HTML = 8_000_000;
+
 function tableOfContents(attrs: Attrs, cx: Context): string {
+  if (++cx.tocs > MAX_TOCS) {
+    return placeholder("Table of contents", `The preview draws only the first ${MAX_TOCS}`);
+  }
   const params = macroParams(attrs);
   const level = (key: string, fallback: number) => {
     const n = Number(params.get(key));
     return Number.isInteger(n) && n >= 1 && n <= 6 ? n : fallback;
   };
   const [min, max] = [level("minLevel", 1), level("maxLevel", 6)];
-  const headings = cx.headings.filter((h) => h.level >= min && h.level <= max);
+  const headings = cx.headings
+    .filter((h) => h.level >= min && h.level <= max)
+    .slice(0, MAX_TOC_ENTRIES);
   if (headings.length === 0) return placeholder("Table of contents", "The page has no headings to list");
   let html = "";
   const open: number[] = [];
@@ -405,7 +426,7 @@ function table(node: AdfNode, cx: Context): string {
     const given = Array.isArray(cell.attrs?.colwidth) ? cell.attrs.colwidth : [];
     return Array.from({ length: span }, (_, i) => num(given[i], 1, 10_000));
   });
-  const sized = widths.some((w) => w !== undefined);
+  const sized = widths.length <= MAX_COLUMNS && widths.some((w) => w !== undefined);
   const columns = sized
     ? `<colgroup>${numbered ? '<col style="width:42px">' : ""}` +
       widths.map((w) => (w === undefined ? "<col>" : `<col style="width:${w}px">`)).join("") +
@@ -759,9 +780,11 @@ function applyMarks(node: AdfNode, content: string): string {
 
 /** Renders a whole ADF document as the HTML of the page's content. */
 export function renderAdf(doc: AdfNode, options: RenderOptions = {}): string {
-  const cx: Context = { options, ids: new Map(), headings: [] };
+  const cx: Context = { options, ids: new Map(), headings: [], tocs: 0 };
   collectAnchors(doc, cx);
   const subtitle = options.subtitle ? `<p class="page-subtitle">${esc(options.subtitle)}</p>` : "";
   const title = options.title ? `<h1 class="page-title">${esc(options.title)}</h1>` : "";
-  return subtitle + title + blocks(doc.content, cx);
+  const html = subtitle + title + blocks(doc.content, cx);
+  if (html.length <= MAX_HTML) return html;
+  return title + placeholder("Too large to preview", "The page is too large for the preview to show");
 }
