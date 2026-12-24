@@ -55,6 +55,8 @@ body.vscode-high-contrast .status { outline: 1px solid var(--border); }
   padding: 24px 24px 64px;
 }
 #content::after { content: ""; display: block; clear: both; }
+/* VS Code gives the track the colour of the editor, which stands out in a panel. */
+:is(.code, .table) { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 
 #error {
   position: sticky;
@@ -92,6 +94,10 @@ hr { margin: 24px 0; border: 0; border-top: 1px solid var(--border); clear: both
 blockquote { margin: 12px 0 0; padding: 0 0 0 16px; border: 0; border-left: 2px solid var(--border); background: none; }
 :is(li, td, th, blockquote, .panel-body, .column, .expand-body, .placeholder-body, .frame, .task > div, .decision > div)
   > :first-child { margin-top: 0; }
+/* Text on a dark colour is white. A light theme does not change the colour. */
+:is(.vscode-light, .vscode-high-contrast-light) .tinted:not(.highlight) {
+  color: oklch(from var(--bg) clamp(0.28, (0.62 - l) * 1000, 1) 0 0);
+}
 .annotation { background: #ffd70040; border-bottom: 2px solid #e2b203; }
 .unknown-mark { text-decoration: underline wavy var(--warning-icon); }
 
@@ -115,6 +121,7 @@ ol ol { list-style-type: lower-alpha; }
 ol ol ol { list-style-type: lower-roman; }
 .tasks, .decisions { padding-left: 0; list-style: none; }
 .tasks .tasks { padding-left: 24px; }
+.tasks > * + * { margin-top: 4px; }
 .task { display: flex; gap: 8px; }
 .task > input {
   flex: none;
@@ -151,7 +158,9 @@ ol ol ol { list-style-type: lower-roman; }
 .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
 .icon .cut { fill: none; stroke: var(--page); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .icon .line { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-:is(.inline-card, .file-inline) > .icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
+/* Placed in the padding, so that a line cannot end between it and the text. */
+:is(.inline-card, .file-inline) { position: relative; }
+:is(.inline-card, .file-inline) > .icon { position: absolute; left: 4px; top: 0.35em; width: 14px; height: 14px; }
 
 /* Code */
 code {
@@ -171,6 +180,8 @@ code {
 }
 .code code { display: block; padding: 0; background: none; font-size: 14px; line-height: 1.45; }
 .code.wrap { white-space: pre-wrap; }
+/* A long line scrolls in its cell, and does not push the next column away. */
+:is(td, th) .code { contain: inline-size; contain-intrinsic-inline-size: 160px; }
 .code .line { display: block; }
 .code.numbered .line { position: relative; padding-left: 40px; }
 .code.numbered .line::before {
@@ -208,7 +219,7 @@ code {
 .hint::before { content: "<"; }
 .hint::after { content: ">"; }
 .inline-card, .file-inline {
-  padding: 1px 4px;
+  padding: 1px 4px 1px 22px;
   border: 1px solid var(--border);
   border-radius: 3px;
   overflow-wrap: anywhere;
@@ -218,6 +229,7 @@ code {
 .panel { display: flex; gap: 12px; margin: 12px 0 0; padding: 12px 16px 12px 12px; border-radius: 4px; background: var(--sunken); }
 .panel.tinted { background: var(--bg); }
 .panel > .icon { position: relative; top: 2px; width: 20px; height: 20px; font-size: 18px; line-height: 20px; }
+.panel > .icon-name { width: auto; max-width: 30%; font-size: 12px; overflow-wrap: anywhere; color: var(--subtle); }
 .panel-body { flex: 1; min-width: 0; }
 .panel-info { background: var(--info); } .panel-info > .icon { color: var(--info-icon); }
 .panel-note { background: var(--note); } .panel-note > .icon { color: var(--note-icon); }
@@ -263,7 +275,7 @@ a.card:hover { text-decoration: none; background: var(--sunken); }
 .card-title { display: flex; gap: 8px; font-weight: 500; }
 .card-title > .icon { position: relative; top: 4px; }
 .card-kind { font-size: 13px; color: var(--subtle); }
-.embed > .card { min-height: 120px; justify-content: center; align-items: center; }
+.embed > .card { min-height: 120px; justify-content: center; align-items: center; text-align: center; }
 
 .media { margin: 16px auto 0; max-width: 100%; text-align: center; }
 .media img { max-width: 100%; height: auto; box-sizing: border-box; vertical-align: top; }
@@ -273,9 +285,10 @@ a.card:hover { text-decoration: none; background: var(--sunken); }
 .media-wrap-right { float: right; max-width: 60%; margin: 16px 0 8px 24px; }
 .media-align-start { margin-left: 0; text-align: start; }
 .media-align-end { margin-right: 0; text-align: end; }
-.media-link { display: inline-block; max-width: 100%; }
-.media.sized .media-link,
-.media-link:has(> .file) { display: block; }
+.media-link, .media-comment { display: inline-block; max-width: 100%; vertical-align: top; }
+.media-comment { padding-bottom: 2px; background: none; border-bottom-width: 3px; }
+.media.sized :is(.media-link, .media-comment),
+:is(.media-link, .media-comment):has(.file) { display: block; }
 .media-group { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .media-group .file { width: auto; min-width: 160px; margin: 0; }
 .inline-image { max-width: 100%; vertical-align: middle; }
@@ -292,7 +305,12 @@ a.card:hover { text-decoration: none; background: var(--sunken); }
   border-radius: 4px;
   background: var(--sunken);
   color: var(--subtle);
+  text-align: center;
 }
+.file > :not(.icon) { max-width: 100%; overflow-wrap: anywhere; }
+.media:has(.file) { min-width: min(160px, 100%); }
+.media-align-start .file { margin-left: 0; }
+.media-align-end .file { margin-right: 0; }
 .file > .icon { width: 24px; height: 24px; }
 .file-label { font-size: 14px; }
 .file-detail { font: 12px var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
@@ -313,9 +331,11 @@ th.tinted, td.tinted { background: var(--bg); }
   left: 50%;
   box-sizing: border-box;
   width: min(var(--width, 1011px), 100vw - 48px);
-  max-width: none;
+  max-width: calc(100vw - 48px);
   margin-left: 0;
   margin-right: 0;
   transform: translateX(-50%);
 }
 #content > .full { --width: 1800px; }
+#content > :is(.at-start, .at-end) { left: 0; transform: none; }
+#content > .at-end { margin-left: auto; }

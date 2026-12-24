@@ -119,7 +119,7 @@ test("renders code with line numbers unless they are hidden", () => {
 
 test("renders block marks", () => {
   const marked = (type: string, attrs: object, n: AdfNode): AdfNode => ({ ...n, marks: [{ type, attrs: { ...attrs } }] });
-  has(render([marked("alignment", { align: "center" }, p())]), '<p class="align-center"><br></p>');
+  has(render([marked("alignment", { align: "center" }, p())]), '<p class="align-center"><br class="empty"></p>');
   has(render([marked("indentation", { level: 2 }, p())]), "margin-left:60px;");
   has(render([marked("fontSize", { fontSize: "small" }, p())]), '<p class="small">');
   has(render([marked("breakout", { mode: "wide", width: 760 }, node("rule"))]), '<hr class="breakout" style="--width:760px;">');

@@ -217,9 +217,9 @@ function icon(name: "info" | "note" | "success" | "warning" | "error" | "link" |
 }
 
 /** A visible box for something the preview knows about but cannot draw. */
-function placeholder(label: string, detail = "", body = ""): string {
+function placeholder(label: string, detail = "", body = "", attributes = ' class="placeholder"'): string {
   return (
-    `<div class="placeholder"><div class="placeholder-label">${esc(label)}</div>` +
+    `<div${attributes}><div class="placeholder-label">${esc(label)}</div>` +
     (detail ? `<div class="placeholder-detail">${esc(shorten(detail))}</div>` : "") +
     (body ? `<div class="placeholder-body">${body}</div>` : "") +
     "</div>"
@@ -282,7 +282,12 @@ function blockCard(attrs: Attrs, embed: boolean): string {
     href ?? "",
   );
   const layout = oneOf(attrs.layout, MEDIA_LAYOUTS, "center");
-  if (!embed) return `<div class="block-card ${breakoutClass(layout)}">${card}</div>`;
+  if (!embed) {
+    // Only a table of linked data has a layout, and its width is in pixels.
+    const width = num(attrs.width, 1, 10_000);
+    const own = width === undefined ? breakoutClass(layout) : "breakout";
+    return `<div class="block-card ${own}"${width === undefined ? "" : ` style="--width:${width}px"`}>${card}</div>`;
+  }
   const width = num(attrs.width, 1, 100);
   const style = width === undefined ? "" : ` style="width:${width}%"`;
   return `<div class="block-card embed media-${layout} ${breakoutClass(layout)}"${style}>${card}</div>`;
@@ -314,16 +319,29 @@ function extension(node: AdfNode, cx: Context): string {
   if (node.type === "inlineExtension") {
     if (key === "inline-external-image") {
       const parameters = object(attrs.parameters);
-      return inlineImage(str(parameters, "src"), str(parameters, "alt"), {}, cx);
+      const size = (key: string) => Number(str(parameters, key)) || undefined;
+      const sizes = { width: size("width"), height: size("height") };
+      return inlineImage(str(parameters, "src"), str(parameters, "alt"), sizes, "", cx);
     }
     const text = str(attrs, "text") || (key === "anchor" && detail ? detail : "");
     const html = inlinePlaceholder(text ? `${key}: ${text}` : label, detail);
     return id ? `<span id="${esc(id)}">${html}</span>` : html;
   }
   if (key === "toc") return tableOfContents(attrs, cx);
+  const cls = classAttr("placeholder", breakoutClass(attrs.layout));
+  const anchor = id ? ` id="${esc(id)}"` : "";
+  return placeholder(label, detail || str(attrs, "text"), blocks(node.content, cx), cls + anchor);
+}
+
+/** A block shared between pages. Only its first page holds the content. */
+function syncBlock(node: AdfNode, cx: Context, mode: { cls: string; style: string }): string {
   const body = blocks(node.content, cx);
-  const html = placeholder(label, detail || str(attrs, "text"), body);
-  return id ? `<div id="${esc(id)}">${html}</div>` : html;
+  return placeholder(
+    body ? "Synced block" : "Synced block, whose content is on another page",
+    str(node.attrs ?? {}, "resourceId"),
+    body,
+    classAttr("placeholder sync", mode.cls) + styleAttr(mode.style),
+  );
 }
 
 // ---- Media ----
@@ -356,43 +374,47 @@ function mediaName(attrs: Attrs): { label: string; detail: string } {
   return { label: alt ? `${kind}: ${alt}` : kind, detail };
 }
 
-function media(node: AdfNode, cx: Context): string {
+/** The `width` and `height` of an image, as attributes. */
+function sizeAttrs(attrs: Attrs): string {
+  const [width, height] = [num(attrs.width, 1, 10_000), num(attrs.height, 1, 10_000)];
+  return (width ? ` width="${Math.round(width)}"` : "") + (height ? ` height="${Math.round(height)}"` : "");
+}
+
+/** An image or file. A link cannot hold another, so `outer` is used only when it has none. */
+function media(node: AdfNode, cx: Context, outer?: Attrs): string {
   const attrs = node.attrs ?? {};
   const width = num(attrs.width, 1, 10_000);
-  const height = num(attrs.height, 1, 10_000);
   const src = imageSrc(str(attrs, "url"), cx);
   let html: string;
   if (src) {
-    const size = (width ? ` width="${Math.round(width)}"` : "") + (height ? ` height="${Math.round(height)}"` : "");
-    const style = borderStyle(node);
-    html = `<img src="${esc(src)}" alt="${esc(str(attrs, "alt"))}"${size}${style ? ` style="${style}"` : ""}>`;
+    html = `<img src="${esc(src)}" alt="${esc(str(attrs, "alt"))}"${sizeAttrs(attrs)}${styleAttr(borderStyle(node))}>`;
   } else {
     const { label, detail } = mediaName(attrs);
     const style = (width ? `max-width:${width}px;` : "") + borderStyle(node);
     html =
-      `<span class="file"${style ? ` style="${style}"` : ""}>${icon("file")}` +
+      `<span class="file"${styleAttr(style)}>${icon("file")}` +
       `<span class="file-label">${esc(label)}</span>` +
       (detail ? `<span class="file-detail">${esc(shorten(detail))}</span>` : "") +
       "</span>";
   }
-  const link = mark(node, "link");
+  if (mark(node, "annotation")) html = `<span class="annotation media-comment" title="Inline comment">${html}</span>`;
+  const link = mark(node, "link") ?? outer;
   return link ? linked("media-link", linkHref(str(link, "href")), html, str(link, "href")) : html;
 }
 
-function inlineImage(url: string, alt: string, attrs: Attrs, cx: Context): string {
+function inlineImage(url: string, alt: string, sizes: Attrs, style: string, cx: Context): string {
   const src = imageSrc(url, cx);
   if (!src) return inlinePlaceholder(alt || url || "Image not shown", url);
-  const width = num(attrs.width, 1, 10_000);
-  return `<img class="inline-image" src="${esc(src)}" alt="${esc(alt)}"${width ? ` width="${Math.round(width)}"` : ""}>`;
+  return `<img class="inline-image" src="${esc(src)}" alt="${esc(alt)}"${sizeAttrs(sizes)}${styleAttr(style)}>`;
 }
 
 function mediaInline(node: AdfNode, cx: Context): string {
   const attrs = node.attrs ?? {};
-  if (str(attrs, "url")) return inlineImage(str(attrs, "url"), str(attrs, "alt"), attrs, cx);
-  const { label, detail } = mediaName(attrs);
   const style = borderStyle(node);
+  if (str(attrs, "url")) return inlineImage(str(attrs, "url"), str(attrs, "alt"), attrs, style, cx);
+  const { label, detail } = mediaName(attrs);
   return (
-    `<span class="file-inline" title="${esc(shorten(detail))}"${style ? ` style="${style}"` : ""}>` +
+    `<span class="file-inline" title="${esc(shorten(detail))}"${styleAttr(style)}>` +
     `${icon("file")}${esc(shorten(label))}</span>`
   );
 }
@@ -405,10 +427,9 @@ function mediaSingle(node: AdfNode, cx: Context): string {
   const unit = attrs.widthType === "pixel" || (width ?? 0) > 100 ? "px" : "%";
   let html = "";
   for (const child of node.content ?? []) {
-    html += child.type === "caption" ? `<figcaption>${inlines(child.content, cx)}</figcaption>` : block(child, cx);
+    if (child.type === "caption") html += `<figcaption>${inlines(child.content, cx)}</figcaption>`;
+    else html += child.type === "media" ? media(child, cx, mark(node, "link")) : block(child, cx);
   }
-  const link = mark(node, "link");
-  if (link) html = linked("media-link", linkHref(str(link, "href")), html, str(link, "href"));
   const sized = width === undefined ? "" : ` sized" style="width:${width}${unit}`;
   return `<figure class="media media-${layout} ${breakoutClass(layout)}${sized}">${html}</figure>`;
 }
@@ -449,9 +470,10 @@ function table(node: AdfNode, cx: Context): string {
   const width = num(attrs.width, 1, 10_000);
   // An explicit width wins over the layout, as it does in Confluence.
   const style = width === undefined ? "" : ` style="--width:${width}px"`;
-  const cls = width === undefined ? breakoutClass(attrs.layout) : "breakout";
+  const side = attrs.layout === "align-start" ? "at-start" : attrs.layout === "align-end" ? "at-end" : "";
+  const cls = classAttr("table", width === undefined ? breakoutClass(attrs.layout) : "breakout", side);
   return (
-    `<div class="table ${cls}"${style}><table${sized ? ' class="fixed"' : ""}>${columns}<tbody>${body}</tbody></table>` +
+    `<div${cls}${style}><table${sized ? ' class="fixed"' : ""}>${columns}<tbody>${body}</tbody></table>` +
     `${captions.join("")}</div>${blocks(others, cx)}`
   );
 }
@@ -497,14 +519,14 @@ function panel(node: AdfNode, cx: Context, mode: { cls: string; style: string })
   const background = type === "custom" ? color(attrs.panelColor) : undefined;
   const shortName = str(attrs, "panelIcon");
   const emoji =
-    type === "custom" && (shortName || str(attrs, "panelIconText"))
+    type === "custom"
       ? emojiText({ shortName, id: str(attrs, "panelIconId"), text: str(attrs, "panelIconText") })
       : "";
   const unknown = type === "custom" ? "" : `<div class="placeholder-label">Unknown panel type: ${esc(shorten(type, 40))}</div>`;
   const style = (background ? `--bg:${background};` : "") + mode.style;
   return (
     `<div class="panel panel-custom ${background ? "tinted" : ""} ${mode.cls}"${styleAttr(style)}>` +
-    `${emoji ? `<span class="icon">${esc(emoji)}</span>` : ""}` +
+    `${emoji ? `<span class="icon${/^:.*:$/.test(emoji) ? " icon-name" : ""}">${esc(emoji)}</span>` : ""}` +
     `${unknown ? `<div class="panel-body">${unknown}${blocks(node.content, cx)}</div>` : body}</div>`
   );
 }
@@ -513,12 +535,14 @@ function panel(node: AdfNode, cx: Context, mode: { cls: string; style: string })
 
 const styleAttr = (style: string) => (style ? ` style="${style}"` : "");
 
+const ALIGN = new Map<unknown, string>([["center", "center"], ["end", "end"], ["right", "end"]]);
+
 /** The class and style of the marks a block can carry. */
 function blockMarks(node: AdfNode): { cls: string; style: string } {
   const cls: string[] = [];
   let style = "";
   for (const { type, attrs = {} } of node.marks ?? []) {
-    if (type === "alignment") cls.push(`align-${oneOf(attrs.align, ["center", "end"], "start")}`);
+    if (type === "alignment") cls.push(`align-${ALIGN.get(attrs.align) ?? "start"}`);
     else if (type === "indentation") style += `margin-left:${Math.trunc(num(attrs.level, 1, 6) ?? 0) * 30}px;`;
     else if (type === "fontSize") cls.push(attrs.fontSize === "small" ? "small" : "");
     else if (type === "breakout") {
@@ -567,7 +591,7 @@ function block(node: AdfNode, cx: Context): string {
   const plain = `${classAttr(mode.cls)}${styleAttr(mode.style)}`;
   switch (node.type) {
     case "paragraph":
-      return `<p${plain}>${inlines(node.content, cx) || "<br>"}</p>`;
+      return `<p${plain}>${inlines(node.content, cx) || '<br class="empty">'}</p>`;
     case "heading": {
       const tag = `h${headingLevel(attrs)}`;
       return `<${tag} id="${esc(cx.ids.get(node) ?? "")}"${plain}>${inlines(node.content, cx)}</${tag}>`;
@@ -634,6 +658,9 @@ function block(node: AdfNode, cx: Context): string {
     case "bodiedExtension":
     case "multiBodiedExtension":
       return extension(node, cx);
+    case "syncBlock":
+    case "bodiedSyncBlock":
+      return syncBlock(node, cx, mode);
     case "extensionFrame":
       return `<div class="frame">${blocks(node.content, cx)}</div>`;
     case "caption":
