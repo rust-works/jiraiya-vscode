@@ -4,7 +4,6 @@ import { canSplice, runSplice, runToAdf } from "../convert";
 import { parseOutput } from "../diagnostics";
 import { spliceRefusal } from "../edit";
 import type { AdfNode } from "../render";
-import { stringifyLike } from "./numbers";
 
 export interface Reading {
   adf: AdfNode;
@@ -85,7 +84,7 @@ export async function write(
   signal: AbortSignal,
 ): Promise<Writing> {
   const no = (reason: string): Writing => ({ ok: false, reason });
-  const splice = await runSplice(command, text, stringifyLike(adf, before.json), signal);
+  const splice = await runSplice(command, text, adf, before.json, signal);
   if (splice.exitCode !== 0) return no(splice.stderr.trim().split("\n")[0] || "jiraiya could not write it.");
   const refusal = spliceRefusal(splice.stderr);
   if (refusal) return no(refusal);

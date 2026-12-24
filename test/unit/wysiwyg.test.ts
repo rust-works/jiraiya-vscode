@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import type { Node } from "@atlaskit/editor-prosemirror/model";
+import { runSplice, runToAdf } from "../../src/convert";
+import { editAdf } from "../../src/edit";
 import type { AdfNode } from "../../src/render";
 import { parseMessage } from "../../src/wysiwyg/messages";
 import { stringifyLike } from "../../src/wysiwyg/numbers";
@@ -186,6 +188,15 @@ test("what JFM cannot say, or Atlassian would not take, is refused", { skip }, a
       content: [{ type: "expand", attrs: { title: "x" }, content: [{ type: "paragraph" }] }],
     }),
   );
+});
+
+test("ticking a task in the preview leaves a card's numbers as they were", { skip }, async () => {
+  const text = "- [ ] a\n\n::card[https://example.com/]{width=100.0}\n";
+  const run = await runToAdf(jiraiya, text, signal, { validate: false, sourceMap: true });
+  const { adf } = JSON.parse(run.stdout) as { adf: AdfNode };
+  const edited = editAdf(adf, { type: "task", revision: 1, index: 0, done: true })!;
+  const spliced = await runSplice(jiraiya, text, edited, run.stdout.trim(), signal);
+  assert.equal(spliced.stdout, text.replace("[ ]", "[x]"), spliced.stderr);
 });
 
 test("a file that fails validation is read only", { skip }, async () => {

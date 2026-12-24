@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { stringifyLike } from "./wysiwyg/numbers";
 
 export interface Run {
   exitCode: number;
@@ -31,18 +32,21 @@ export function runToAdf(
  * Writes `adf` back into `original` with `jiraiya convert splice`, which prints
  * the new document and reports on stderr. The original has to be a file, so it
  * is written to one that only this user can read, and removed at once.
+ * `json` is what jiraiya printed for the original: what `adf` has unchanged is
+ * sent as it was spelled there, so that its source is left alone.
  */
 export async function runSplice(
   command: string,
   original: string,
-  adf: string,
+  adf: unknown,
+  json: string,
   signal: AbortSignal,
 ): Promise<Run> {
   const folder = await mkdtemp(join(tmpdir(), "jfm-splice-"));
   try {
     const file = join(folder, "original.md");
     await writeFile(file, original, { mode: 0o600 });
-    return await run(command, ["convert", "splice", file], adf, signal);
+    return await run(command, ["convert", "splice", file], stringifyLike(adf, json), signal);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

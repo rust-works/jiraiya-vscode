@@ -27,6 +27,8 @@ interface Rendered {
   version: number | undefined;
   text: string;
   adf: AdfNode;
+  /** The JSON as jiraiya printed it, which holds `adf`. */
+  json: string;
   sourceMap: SourceLines[];
 }
 
@@ -192,6 +194,7 @@ class Preview {
             version,
             text,
             adf,
+            json: run.stdout.trim(),
             sourceMap: mapped.sourceMap,
           };
         }
@@ -261,7 +264,7 @@ class Preview {
     if (request.type === "task" || request.type === "status") {
       const adf = editAdf(rendered.adf, request);
       if (!adf) return "There is nothing to change there.";
-      const run = await runSplice(this.command(), rendered.text, JSON.stringify(adf), this.abort.signal);
+      const run = await runSplice(this.command(), rendered.text, adf, rendered.json, this.abort.signal);
       if (run.exitCode !== 0) return run.stderr.trim().split("\n")[0] || "jiraiya could not write the change.";
       const refusal = spliceRefusal(run.stderr);
       if (refusal) return `${refusal} Edit the source instead.`;
