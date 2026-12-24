@@ -3,6 +3,7 @@
 // It has no dependency on VS Code, so it can be tested on its own. The document
 // is untrusted: every string goes through `esc`, every address through
 // `linkHref` or `imageSrc`, and every value in a style through `color` or `num`.
+import { editTargets } from "./edit";
 import { emojiCharacter } from "./emoji";
 
 export interface AdfNode {
@@ -20,6 +21,8 @@ export interface RenderOptions {
   subtitle?: string;
   /** Turns the relative path of a local image into an address, if it may load. */
   resolveImage?: (path: string) => string | undefined;
+  /** Marks the parts that the preview lets the reader change. */
+  editable?: boolean;
 }
 
 interface Heading {
@@ -34,6 +37,9 @@ interface Context {
   headings: Heading[];
   /** Tables of contents met so far. */
   tocs: number;
+  /** The number of each task item and status, when they may be changed. */
+  tasks: Map<AdfNode, number>;
+  statuses: Map<AdfNode, number>;
 }
 
 type Attrs = Record<string, unknown>;
@@ -564,8 +570,9 @@ function classAttr(...names: string[]): string {
 
 function taskItem(node: AdfNode, cx: Context): string {
   const done = node.attrs?.state === "DONE";
+  const n = cx.tasks.get(node);
   return (
-    `<li class="task"><input type="checkbox" disabled${done ? " checked" : ""} aria-label="${done ? "Done" : "To do"}">` +
+    `<li class="task"><input type="checkbox" ${n === undefined ? "disabled" : `data-task="${n}"`}${done ? " checked" : ""} aria-label="${done ? "Done" : "To do"}">` +
     `<div>${mixed(node.content, cx)}</div></li>`
   );
 }
@@ -707,7 +714,12 @@ function inlineContent(node: AdfNode, cx: Context): string {
       const hex = color(attrs.color);
       const named = oneOf(attrs.color, ["purple", "blue", "red", "yellow", "green"], "neutral");
       const cls = classAttr("status", hex ? "tinted" : `status-${named}`, attrs.style === "mixedCase" ? "mixed" : "");
-      return `<span${cls}${hex ? ` style="--bg:${hex}"` : ""}>${esc(str(attrs, "text"))}</span>`;
+      const n = cx.statuses.get(node);
+      const edit =
+        n === undefined
+          ? ""
+          : ` data-status="${n}" data-color="${esc(str(attrs, "color"))}" tabindex="0" role="button"`;
+      return `<span${cls}${hex ? ` style="--bg:${hex}"` : ""}${edit}>${esc(str(attrs, "text"))}</span>`;
     }
     case "date":
       return `<span class="date">${esc(dateText(attrs))}</span>`;
@@ -807,11 +819,26 @@ function applyMarks(node: AdfNode, content: string): string {
 
 /** Renders a whole ADF document as the HTML of the page's content. */
 export function renderAdf(doc: AdfNode, options: RenderOptions = {}): string {
-  const cx: Context = { options, ids: new Map(), headings: [], tocs: 0 };
+  const targets = options.editable ? editTargets(doc) : { tasks: [], statuses: [] };
+  const numbers = (nodes: AdfNode[]) => new Map(nodes.map((n, i) => [n, i]));
+  const cx: Context = {
+    options,
+    ids: new Map(),
+    headings: [],
+    tocs: 0,
+    tasks: numbers(targets.tasks),
+    statuses: numbers(targets.statuses),
+  };
   collectAnchors(doc, cx);
   const subtitle = options.subtitle ? `<p class="page-subtitle">${esc(options.subtitle)}</p>` : "";
   const title = options.title ? `<h1 class="page-title">${esc(options.title)}</h1>` : "";
-  const html = subtitle + title + blocks(doc.content, cx);
+  let body = "";
+  (doc.content ?? []).forEach((node, index) => {
+    const html = block(node, cx);
+    // On the block's own element, so that the layout stays as it is.
+    body += options.editable ? html.replace(/^<[a-z][a-z0-9]*/, `$& data-block="${index}" tabindex="0"`) : html;
+  });
+  const html = subtitle + title + body;
   if (html.length <= MAX_HTML) return html;
   return title + placeholder("Too large to preview", "The page is too large for the preview to show");
 }

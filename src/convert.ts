@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
-import { homedir } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 
 export interface Run {
   exitCode: number;
-  /** The ADF, as JSON. */
+  /** The ADF as JSON, or the spliced JFM. */
   stdout: string;
   stderr: string;
 }
@@ -11,15 +13,47 @@ export interface Run {
 /**
  * Converts `text` with `jiraiya convert to-adf`, which is local: it needs no
  * credentials and sends nothing. With `validate` off, a document that breaks
- * the content model is converted all the same.
+ * the content model is converted all the same. With `sourceMap` on, the output
+ * is `{adf, sourceMap}`, which only a newer jiraiya can give.
  */
 export function runToAdf(
   command: string,
   text: string,
   signal: AbortSignal,
-  { validate }: { validate: boolean },
+  { validate, sourceMap = false }: { validate: boolean; sourceMap?: boolean },
 ): Promise<Run> {
   const args = ["convert", "to-adf", "--compact", ...(validate ? [] : ["--no-validate"])];
+  if (sourceMap) args.push("--source-map");
+  return run(command, args, text, signal);
+}
+
+/**
+ * Writes `adf` back into `original` with `jiraiya convert splice`, which prints
+ * the new document and reports on stderr. The original has to be a file, so it
+ * is written to one that only this user can read, and removed at once.
+ */
+export async function runSplice(
+  command: string,
+  original: string,
+  adf: string,
+  signal: AbortSignal,
+): Promise<Run> {
+  const folder = await mkdtemp(join(tmpdir(), "jfm-splice-"));
+  try {
+    const file = join(folder, "original.md");
+    await writeFile(file, original, { mode: 0o600 });
+    return await run(command, ["convert", "splice", file], adf, signal);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+/** Whether a failed run shows that this jiraiya has no `--source-map`. */
+export function lacksSourceMap({ exitCode, stderr }: Run): boolean {
+  return exitCode !== 0 && /unexpected argument '--source-map'/.test(stderr);
+}
+
+function run(command: string, args: string[], input: string, signal: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       // Not the workspace, so nothing in it can be picked up as the program.
@@ -43,6 +77,6 @@ export function runToAdf(
     });
     // A child that exits early closes the pipe; `close` reports the failure.
     child.stdin.on("error", () => {});
-    child.stdin.end(text);
+    child.stdin.end(input);
   });
 }

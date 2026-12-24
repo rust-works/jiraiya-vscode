@@ -1,7 +1,7 @@
 {
   "name": "jiraiya-vscode",
   "displayName": "JFM (jiraiya)",
-  "description": "Highlighting, validation and live preview for JIRA-Flavoured Markdown",
+  "description": "Highlighting, validation and live preview with simple editing for JIRA-Flavoured Markdown",
   "version": "0.0.1",
   "publisher": "rust-works",
   "private": true,
@@ -23,7 +23,8 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "Editing from the preview is off until the workspace is trusted."
     }
   },
   "contributes": {

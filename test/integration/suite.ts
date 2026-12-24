@@ -1,6 +1,7 @@
 // Runs inside VS Code, against the `jiraiya` that is installed.
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -16,8 +17,164 @@ async function diagnosticsFor(uri: vscode.Uri, count: number): Promise<vscode.Di
 }
 
 export async function run(): Promise<void> {
+  const config = vscode.workspace.getConfiguration("jfm");
+  if (process.env.JFM_TEST_JIRAIYA) {
+    await config.update("path", process.env.JFM_TEST_JIRAIYA, vscode.ConfigurationTarget.Global);
+  }
   await validates();
   await previews();
+  await withOldJiraiya();
+  if (canEdit()) await edits();
+  else console.log("SKIPPED: editing, which this jiraiya cannot do. Set JFM_TEST_JIRAIYA.");
+}
+
+const jiraiya = () => vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");
+
+function canEdit(): boolean {
+  const run = spawnSync(jiraiya(), ["convert", "to-adf", "--source-map"], { input: "x" });
+  return run.status === 0;
+}
+
+async function closeAll(): Promise<void> {
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  for (let i = 0; i < 50 && (await inPreview("true")); i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
+async function open(document: vscode.TextDocument): Promise<void> {
+  await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+  await vscode.commands.executeCommand("jfm.showPreviewToSide");
+}
+
+/** A jiraiya from before `--source-map` previews, and offers no editing. */
+async function withOldJiraiya(): Promise<void> {
+  if (process.platform === "win32") return;
+  await closeAll();
+  const folder = mkdtempSync(join(tmpdir(), "jfm-old-"));
+  const real = jiraiya();
+  const config = vscode.workspace.getConfiguration("jfm");
+  const before = config.inspect<string>("path")?.globalValue;
+  try {
+    const old = join(folder, "jiraiya");
+    writeFileSync(
+      old,
+      `#!/bin/sh
+for a in "$@"; do
+  [ "$a" = --source-map ] && { echo "error: unexpected argument '--source-map' found" >&2; exit 2; }
+done
+exec '${real}' "$@"
+`,
+      { mode: 0o755 },
+    );
+    await config.update("path", old, vscode.ConfigurationTarget.Global);
+    await open(await vscode.workspace.openTextDocument({ language: "markdown", content: "- [ ] old\n" }));
+    await previewShows("document.querySelector('.task input')?.disabled", true);
+    await previewShows("document.querySelectorAll('[data-block]').length", 0);
+  } finally {
+    await config.update("path", before, vscode.ConfigurationTarget.Global);
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+async function textBecomes(document: vscode.TextDocument, expected: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (document.getText() === expected) return;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  assert.equal(document.getText(), expected);
+}
+
+/** Runs `code` in the preview once `selector` is there, and there is editing. */
+async function act(selector: string, code: string): Promise<void> {
+  await previewShows(`!!document.querySelector('.editable') && !!document.querySelector(${JSON.stringify(selector)})`, true);
+  await inPreview(`(((e) => { ${code} })(document.querySelector(${JSON.stringify(selector)})), true)`);
+}
+
+const submit = "document.getElementById('editor').requestSubmit();";
+const set = (id: string, value: string) =>
+  `const f = document.getElementById('${id}'); f.value = ${JSON.stringify(value)}; ` +
+  "f.dispatchEvent(new Event('input', { bubbles: true }));";
+
+async function edits(): Promise<void> {
+  await closeAll();
+  const folder = mkdtempSync(join(tmpdir(), "jfm-edit-"));
+  try {
+    // A CRLF file.
+    const file = join(folder, "page.md");
+    const saved = [
+      "---", "type: confluence", "---", "",
+      "# Head", "",
+      "- [ ] one", "- [x] two", "",
+      "State :status[Open]{color=blue} today.", "",
+      "Last  *paragraph*.", "",
+    ].join("\r\n");
+    writeFileSync(file, saved);
+    const document = await vscode.workspace.openTextDocument(file);
+    await open(document);
+    let text = saved;
+    const expect = async (from: string, to: string) => {
+      text = text.replace(from, to);
+      await textBecomes(document, text);
+    };
+
+    await act('[data-task="0"]', "e.click();");
+    await expect("- [ ] one", "- [x] one");
+    assert.equal(document.isDirty, true);
+    assert.equal(readFileSync(file, "utf8"), saved, "nothing is saved");
+    await previewShows("document.querySelector('[data-task=\"0\"]').checked", true);
+    await act('[data-task="1"]', "e.click();");
+    await expect("- [x] two", "- [ ] two");
+
+    // Undo is not tried here: VS Code's command does nothing in a window that
+    // does not have the system's focus, as a test window may not.
+
+    await act('[data-status="0"]', "e.click();");
+    await act("#editor-text", set("editor-text", "Done"));
+    await act("#editor-color", set("editor-color", "green"));
+    await inPreview(`((${"() => {" + submit + "}"})(), true)`);
+    await expect(":status[Open]{color=blue}", ":status[Done]{color=green}");
+    await previewShows("document.getElementById('editor').hidden", true);
+
+    await act('[data-block="3"]', "e.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));");
+    await previewShows("document.getElementById('editor-source').value", "Last  *paragraph*.");
+    await act("#editor-source", set("editor-source", "New **end**.\n\n- with a list\n"));
+    await inPreview(`((${"() => {" + submit + "}"})(), true)`);
+    await expect("Last  *paragraph*.", "New **end**.\r\n\r\n- with a list");
+
+    // Source that cannot be converted stays in the dialog.
+    await act('[data-block="0"]', "e.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));");
+    await previewShows("document.getElementById('editor-source').value", "# Head");
+    await act("#editor-source", set("editor-source", "x :date[soon]"));
+    await inPreview(`((${"() => {" + submit + "}"})(), true)`);
+    await previewShows("document.getElementById('editor-failure').hidden", false);
+    assert.equal(document.getText(), text);
+
+    // The document changes under the open dialog, so it is refused.
+    const change = new vscode.WorkspaceEdit();
+    change.insert(document.uri, new vscode.Position(4, 6), "ing");
+    await vscode.workspace.applyEdit(change);
+    text = text.replace("# Head", "# Heading");
+    await previewShows("document.querySelector('h1[id]').textContent", "Heading");
+    await act("#editor-source", set("editor-source", "# Mine"));
+    await inPreview(`((${"() => {" + submit + "}"})(), true)`);
+    await previewShows("/has changed/.test(document.getElementById('editor-failure').textContent)", true);
+    assert.equal(document.getText(), text);
+    await previewShows("document.getElementById('editor-source').value", "# Mine");
+    await act("#editor-cancel", "e.click();");
+    assert.equal(readFileSync(file, "utf8"), saved, "nothing is saved");
+    await document.save();
+
+    // An untitled document.
+    await closeAll();
+    const untitled = await vscode.workspace.openTextDocument({ language: "markdown", content: "- [ ] new\n" });
+    await open(untitled);
+    await act('[data-task="0"]', "e.click();");
+    await textBecomes(untitled, untitled.eol === vscode.EndOfLine.CRLF ? "- [x] new\r\n" : "- [x] new\n");
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** Waits until `expression` in the preview gives `expected`. */

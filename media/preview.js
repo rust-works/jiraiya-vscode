@@ -1,9 +1,25 @@
-// Runs in the webview. It shows what the extension sends, and nothing else.
+// Runs in the webview. It shows what the extension sends, and asks the
+// extension for changes to the document; it makes none itself.
 (() => {
   const vscode = acquireVsCodeApi();
   const content = document.getElementById("content");
   const error = document.getElementById("error");
-  /** @type {{ scroll?: number, open?: string[] }} */
+  const button = document.getElementById("edit-block");
+  const form = document.getElementById("editor");
+  const source = document.getElementById("editor-source");
+  const statusFields = document.getElementById("editor-status");
+  const text = document.getElementById("editor-text");
+  const color = document.getElementById("editor-color");
+  const failure = document.getElementById("editor-failure");
+  const submit = form.querySelector('[type="submit"]');
+  const colors = ["neutral", "purple", "blue", "red", "yellow", "green"];
+  /** Names the rendering on the screen. Undefined when it cannot be edited. */
+  let revision;
+  /** The html last received, so that the same page is not drawn again. */
+  let shown;
+  /** The block the edit button belongs to. */
+  let block;
+  /** @type {{ scroll?: number, open?: string[], draft?: any }} */
   let saved = vscode.getState() ?? {};
   let restored = false;
   /** Where to scroll back to, until the images above it have their height. */
@@ -23,6 +39,7 @@
   const save = () => {
     if (!restored) return;
     saved = {
+      ...saved,
       scroll: wanted ?? window.scrollY,
       open: expands().filter((e) => e.element.open).map((e) => e.key),
     };
@@ -40,8 +57,149 @@
     window.addEventListener(type, () => (wanted = undefined), { passive: true });
   }
 
+  // ---- Editing ----
+
+  /** Keeps what is being typed, for when the panel is hidden and loaded anew. */
+  const keep = (draft) => {
+    saved = { ...saved, draft };
+    vscode.setState(saved);
+  };
+
+  const show = (draft) => {
+    const isBlock = draft.type === "block";
+    document.getElementById("editor-title").textContent = isBlock ? "Block source (JFM)" : "Status";
+    source.hidden = !isBlock;
+    statusFields.hidden = isBlock;
+    if (isBlock) source.value = draft.source;
+    else {
+      // A colour of the document's own can stay.
+      const all = colors.includes(draft.color) ? colors : [...colors, draft.color];
+      color.replaceChildren(...all.map((c) => new Option(c, c)));
+      color.value = draft.color;
+      text.value = draft.text;
+    }
+    failure.hidden = true;
+    submit.disabled = false;
+    form.hidden = false;
+    button.hidden = true;
+    (isBlock ? source : text).focus();
+    keep(draft);
+  };
+
+  const close = () => {
+    form.hidden = true;
+    keep(undefined);
+  };
+
+  const openStatus = (status) => {
+    if (revision === undefined) return;
+    show({
+      type: "status",
+      revision,
+      index: Number(status.dataset.status),
+      text: status.textContent,
+      color: status.dataset.color,
+    });
+  };
+
+  const openBlock = (element) => {
+    if (revision === undefined || !element) return;
+    vscode.postMessage({ type: "source", revision, index: Number(element.dataset.block) });
+  };
+
+  form.addEventListener("input", () => {
+    if (!saved.draft) return;
+    const { type } = saved.draft;
+    keep({ ...saved.draft, ...(type === "block" ? { source: source.value } : { text: text.value, color: color.value }) });
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!saved.draft) return;
+    failure.hidden = true;
+    submit.disabled = true;
+    const { type, index } = saved.draft;
+    vscode.postMessage(
+      type === "block"
+        ? { type, index, revision: saved.draft.revision, source: source.value }
+        : { type, index, revision: saved.draft.revision, text: text.value, color: color.value },
+    );
+  });
+
+  document.getElementById("editor-cancel").addEventListener("click", close);
+  form.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") close();
+    else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.requestSubmit();
+  });
+
+  const offer = (element) => {
+    if (revision === undefined || !form.hidden || !element) return;
+    block = element;
+    const box = element.getBoundingClientRect();
+    button.hidden = false;
+    button.style.top = `${box.top + window.scrollY}px`;
+    button.style.left = `${Math.min(box.right, document.documentElement.clientWidth) - button.offsetWidth}px`;
+  };
+
+  const blockOf = (target) => (target instanceof Element ? target.closest("[data-block]") : null);
+  content.addEventListener("mouseover", ({ target }) => offer(blockOf(target)));
+  content.addEventListener("focusin", ({ target }) => offer(blockOf(target)));
+  button.addEventListener("click", () => openBlock(block));
+
+  content.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.dataset.task !== undefined) {
+      // The box changes when the document has, and not before.
+      const done = target.checked;
+      event.preventDefault();
+      if (revision !== undefined) {
+        vscode.postMessage({ type: "task", revision, index: Number(target.dataset.task), done });
+      }
+      return;
+    }
+    const status = target instanceof Element && target.closest("[data-status]");
+    if (status && revision !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      openStatus(status);
+    }
+  });
+
+  content.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || revision === undefined) return;
+    if (target.dataset.status !== undefined) openStatus(target);
+    else if (target.dataset.block !== undefined && event.key === "Enter") openBlock(target);
+    else return;
+    event.preventDefault();
+  });
+
+  content.addEventListener("dblclick", ({ target }) => {
+    if (target instanceof Element && !target.closest("a, input, summary, [data-status]")) {
+      openBlock(blockOf(target));
+    }
+  });
+
   window.addEventListener("message", ({ data }) => {
-    if (typeof data.html === "string") {
+    if (data.source) {
+      show({ type: "block", revision: data.source.revision, index: data.source.index, source: data.source.text });
+      return;
+    }
+    if (data.result) {
+      submit.disabled = false;
+      if (data.result.failure === undefined) close();
+      else {
+        failure.textContent = data.result.failure;
+        failure.hidden = false;
+      }
+      return;
+    }
+    revision = data.revision;
+    document.body.classList.toggle("editable", revision !== undefined);
+    if (typeof data.html === "string" && data.html !== shown) {
+      shown = data.html;
+      button.hidden = true;
       save();
       // Safe: src/render.ts escapes the document, and the CSP allows no script here.
       content.innerHTML = data.html;
@@ -86,5 +244,6 @@
     target?.scrollIntoView();
   });
 
+  if (saved.draft) show(saved.draft);
   vscode.postMessage("ready");
 })();
