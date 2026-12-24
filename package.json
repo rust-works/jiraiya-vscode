@@ -1,7 +1,7 @@
 {
   "name": "jiraiya-vscode",
   "displayName": "JFM (jiraiya)",
-  "description": "Highlighting and validation for JIRA-Flavoured Markdown",
+  "description": "Highlighting, validation and live preview for JIRA-Flavoured Markdown",
   "version": "0.0.1",
   "publisher": "rust-works",
   "private": true,
@@ -41,8 +41,29 @@
         "command": "jfm.validate",
         "title": "Validate This File",
         "category": "JFM"
+      },
+      {
+        "command": "jfm.showPreviewToSide",
+        "title": "Open Preview to the Side",
+        "category": "JFM",
+        "icon": "$(eye)"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "jfm.showPreviewToSide",
+          "when": "editorLangId == markdown",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "jfm.showPreviewToSide",
+          "when": "editorLangId == markdown"
+        }
+      ]
+    },
     "configuration": {
       "title": "JFM",
       "properties": {

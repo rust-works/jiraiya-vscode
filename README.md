@@ -6,7 +6,11 @@ A prototype VS Code extension for JFM (JIRA-Flavoured Markdown), the format
 - **Highlighting** of directives, attributes, emoji and decision items in
   Markdown files.
 - **Validation** as you type, by the same converter jiraiya uses to write to
-  Jira and Confluence. Nothing is sent anywhere, and no credentials are needed.
+  Jira and Confluence.
+- **Live preview** that follows your typing and looks close to Confluence, in
+  light and dark themes.
+
+Your text is converted on your computer, and no credentials are needed.
 
 ## Requirements
 
@@ -27,6 +31,22 @@ npm ci && npm run package
 code --install-extension jiraiya-vscode-0.0.1.vsix
 ```
 
+## Preview
+
+Run **JFM: Open Preview to the Side**, or press the eye button at the top of a
+Markdown editor. [examples/page.md](examples/page.md) shows most of what it can
+draw. When the text cannot be converted, the last good page stays, with the
+error above it.
+
+The preview contacts nothing except the `https:` address of an external image.
+Some things are therefore only labelled:
+
+- Attachments show their name, and cards their address.
+- Macros show their name and parameters. Only the table of contents is built.
+- Local images show if they are in the workspace folder, or beside the document
+  when it is in none.
+- A link to a page by a relative address is not followed.
+
 ## Settings
 
 | Setting        | Default    | Meaning                                                                    |
@@ -45,11 +65,15 @@ code --install-extension jiraiya-vscode-0.0.1.vsix
   interface. A machine-readable output from jiraiya would replace this.
 - Highlighting uses regular expressions, so it does not check that `:::` blocks
   are matched, and it skips directives inside block quotes.
-- There is no preview yet.
+- The preview does not scroll with the editor, because the converted page has no
+  line numbers.
+- The preview does not colour code, and knows only common emoji by name. Others
+  show as `:name:`.
+- The preview does not come back when VS Code restarts.
 
 ## Development
 
 ```bash
-npm test                  # message parsing and grammar
+npm test                  # message parsing, grammar and rendering
 npm run test:integration  # in a real VS Code, with the installed jiraiya
 ```

@@ -1,16 +1,29 @@
 import { mkdtempSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runTests } from "@vscode/test-electron";
 
+function freePort(): Promise<number> {
+  return new Promise((done) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => done(port));
+    });
+  });
+}
+
 async function main(): Promise<void> {
   const root = resolve(__dirname, "../../..");
+  const port = await freePort();
   await runTests({
     extensionDevelopmentPath: root,
     extensionTestsPath: resolve(__dirname, "suite"),
+    extensionTestsEnv: { JFM_TEST_PORT: String(port) },
     // A short path: VS Code's IPC socket lives under the user data directory.
     launchArgs: [
       "--disable-extensions",
+      `--remote-debugging-port=${port}`,
       `--user-data-dir=${mkdtempSync(join(tmpdir(), "jfm-"))}`,
     ],
   });

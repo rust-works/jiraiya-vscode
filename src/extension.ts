@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { runToAdf } from "./convert";
 import { isJfm, parseOutput, Problem } from "./diagnostics";
+import { Previews } from "./preview";
 
 const DEBOUNCE_MS = 400;
 
@@ -39,7 +40,9 @@ export function activate(context: vscode.ExtensionContext): void {
     const text = document.getText();
     const command = vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");
     try {
-      const { exitCode, stderr } = await runToAdf(command, text, controller.signal);
+      const { exitCode, stderr } = await runToAdf(command, text, controller.signal, {
+        validate: true,
+      });
       if (controller.signal.aborted || document.version !== version) return;
       collection.set(
         document.uri,
@@ -98,5 +101,6 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: () => [...new Set([...timers.keys(), ...running.keys()])].forEach(cancel) },
   );
 
+  new Previews(context);
   vscode.workspace.textDocuments.forEach((d) => refresh(d));
 }
