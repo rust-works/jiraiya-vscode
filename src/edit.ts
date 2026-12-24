@@ -34,33 +34,34 @@ export function editTargets(doc: AdfNode): { tasks: AdfNode[]; statuses: AdfNode
 /** What the webview may ask for. `revision` names the rendering it saw. */
 export type Request =
   | { type: "task"; revision: number; index: number; done: boolean }
-  | { type: "status"; revision: number; index: number; text: string; color: string }
+  | { type: "status"; id: number; revision: number; index: number; text: string; color: string }
   | { type: "source"; revision: number; index: number }
-  | { type: "block"; revision: number; index: number; source: string };
+  | { type: "block"; id: number; revision: number; index: number; source: string };
 
 const isIndex = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** Checks the shape of a message. Whether its index exists is checked later. */
 export function parseRequest(message: unknown): Request | undefined {
   if (typeof message !== "object" || message === null) return undefined;
-  const { type, revision, index, done, text, color, source } = message as Record<string, unknown>;
+  const { type, id, revision, index, done, text, color, source } = message as Record<string, unknown>;
   if (!isIndex(revision) || !isIndex(index)) return undefined;
   switch (type) {
     case "task":
       return typeof done === "boolean" ? { type, revision, index, done } : undefined;
     case "status":
-      return typeof text === "string" &&
+      return isIndex(id) &&
+        typeof text === "string" &&
         text.trim() !== "" &&
         text.length <= MAX_STATUS_TEXT &&
         !/[\u0000-\u001f\u007f\u2028\u2029]/.test(text) &&
         typeof color === "string"
-        ? { type, revision, index, text, color }
+        ? { type, id, revision, index, text, color }
         : undefined;
     case "source":
       return { type, revision, index };
     case "block":
-      return typeof source === "string" && source.length <= MAX_SOURCE && !source.includes("\0")
-        ? { type, revision, index, source }
+      return isIndex(id) && typeof source === "string" && source.length <= MAX_SOURCE && !source.includes("\0")
+        ? { type, id, revision, index, source }
         : undefined;
     default:
       return undefined;
@@ -112,6 +113,21 @@ export function blockLines(
   if (map[index - 1] && map[index - 1].endLine >= startLine) return undefined;
   if (map[index + 1] && map[index + 1].startLine <= endLine) return undefined;
   return at;
+}
+
+/**
+ * Whether every block of `before` but number `index` is in `after` as it was.
+ * That one may have become several, or none.
+ */
+export function onlyBlockChanged(before: AdfNode, after: AdfNode, index: number): boolean {
+  const old = (before.content ?? []).map((n) => JSON.stringify(n));
+  const next = (after.content ?? []).map((n) => JSON.stringify(n));
+  const rest = old.length - index - 1;
+  return (
+    next.length >= index + rest &&
+    old.slice(0, index).every((n, i) => n === next[i]) &&
+    old.slice(index + 1).every((n, i) => n === next[next.length - rest + i])
+  );
 }
 
 /** The text of the webview, with the document's line endings and none at the end. */

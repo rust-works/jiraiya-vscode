@@ -8,6 +8,7 @@ import {
   blockSource,
   changedRange,
   editAdf,
+  onlyBlockChanged,
   parseRequest,
   Request,
   SourceLines,
@@ -235,7 +236,7 @@ class Preview {
     if (this.abort.signal.aborted) return;
     if (request.type === "block" || request.type === "status") {
       // The dialog stays open on a failure, so that nothing typed is lost.
-      void this.panel.webview.postMessage({ result: { failure } });
+      void this.panel.webview.postMessage({ result: { id: request.id, failure } });
     } else if (failure) {
       void vscode.window.showWarningMessage(`JFM preview did not change the document. ${failure}`);
     }
@@ -294,6 +295,10 @@ class Preview {
       if (check.exitCode !== 0) {
         const problem = parseOutput(check.stderr, check.exitCode, after).find((p) => p.severity === "error");
         return problem?.message.split("\n")[0].replace(/^line \d+: /, "") ?? "It cannot be converted.";
+      }
+      // An unclosed fence or container would take in the blocks that follow.
+      if (!onlyBlockChanged(rendered.adf, JSON.parse(check.stdout) as AdfNode, request.index)) {
+        return "This would change other blocks too. Is a ``` or ::: left open?";
       }
     }
 

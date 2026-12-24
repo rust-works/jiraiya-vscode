@@ -65,7 +65,25 @@
     vscode.setState(saved);
   };
 
+  /** Whether the dialog holds something typed, which nothing may replace. */
+  const changed = () => {
+    const { draft } = saved;
+    if (form.hidden || !draft) return false;
+    return ["source", "text", "color"].some((key) => draft[key] !== draft.base[key]);
+  };
+
+  /** While a change is on its way, what was sent stays as it is. */
+  const busy = (value) => {
+    submit.disabled = value;
+    source.readOnly = value;
+    text.readOnly = value;
+    color.disabled = value;
+  };
+
   const show = (draft) => {
+    // Its own number, so that a result can be told from one for another dialog.
+    saved.lastId = draft.id ?? (saved.lastId ?? 0) + 1;
+    draft = { ...draft, id: saved.lastId, base: draft.base ?? { ...draft } };
     const isBlock = draft.type === "block";
     document.getElementById("editor-title").textContent = isBlock ? "Block source (JFM)" : "Status";
     source.hidden = !isBlock;
@@ -79,7 +97,7 @@
       text.value = draft.text;
     }
     failure.hidden = true;
-    submit.disabled = false;
+    busy(false);
     form.hidden = false;
     button.hidden = true;
     (isBlock ? source : text).focus();
@@ -92,7 +110,7 @@
   };
 
   const openStatus = (status) => {
-    if (revision === undefined) return;
+    if (revision === undefined || changed()) return;
     show({
       type: "status",
       revision,
@@ -103,7 +121,7 @@
   };
 
   const openBlock = (element) => {
-    if (revision === undefined || !element) return;
+    if (revision === undefined || !element || changed()) return;
     vscode.postMessage({ type: "source", revision, index: Number(element.dataset.block) });
   };
 
@@ -117,12 +135,12 @@
     event.preventDefault();
     if (!saved.draft) return;
     failure.hidden = true;
-    submit.disabled = true;
-    const { type, index } = saved.draft;
+    busy(true);
+    const { type, index, id } = saved.draft;
     vscode.postMessage(
       type === "block"
-        ? { type, index, revision: saved.draft.revision, source: source.value }
-        : { type, index, revision: saved.draft.revision, text: text.value, color: color.value },
+        ? { type, id, index, revision: saved.draft.revision, source: source.value }
+        : { type, id, index, revision: saved.draft.revision, text: text.value, color: color.value },
     );
   });
 
@@ -183,11 +201,14 @@
 
   window.addEventListener("message", ({ data }) => {
     if (data.source) {
-      show({ type: "block", revision: data.source.revision, index: data.source.index, source: data.source.text });
+      // It may come late, after something has been typed elsewhere.
+      if (!changed()) show({ type: "block", revision: data.source.revision, index: data.source.index, source: data.source.text });
       return;
     }
     if (data.result) {
-      submit.disabled = false;
+      // For a dialog that has since been cancelled or replaced.
+      if (form.hidden || data.result.id !== saved.draft?.id) return;
+      busy(false);
       if (data.result.failure === undefined) close();
       else {
         failure.textContent = data.result.failure;

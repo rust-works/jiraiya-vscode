@@ -91,6 +91,68 @@ async function act(selector: string, code: string): Promise<void> {
   await inPreview(`(((e) => { ${code} })(document.querySelector(${JSON.stringify(selector)})), true)`);
 }
 
+const pause = () => new Promise((done) => setTimeout(done, 1000));
+const dblclick = (selector: string) =>
+  `document.querySelector('${selector}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));`;
+const cancel = "document.getElementById('editor-cancel').click();";
+
+/** What is typed is not lost, and an edit keeps to its block. */
+async function dialogs(): Promise<void> {
+  await closeAll();
+  const content = "First\n\nSecond :status[S]{color=blue}\n\nThird\n";
+  const document = await vscode.workspace.openTextDocument({ language: "markdown", content });
+  await open(document);
+  const before = document.getText();
+  const draft = "document.getElementById('editor-source').value";
+
+  // Nothing replaces a changed draft.
+  await act('[data-block="0"]', dblclick('[data-block="0"]'));
+  await previewShows(draft, "First");
+  await act("#editor-source", set("editor-source", "Mine"));
+  await act('[data-block="2"]', dblclick('[data-block="2"]'));
+  await act('[data-status="0"]', "e.click();");
+  await act('[data-block="2"]', "e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));");
+  await pause();
+  await previewShows(draft, "Mine");
+  await previewShows("document.getElementById('editor-source').hidden", false);
+
+  // Nor does a source that arrives late.
+  await act("#editor-cancel", "e.click();");
+  await act('[data-status="0"]', dblclick('[data-block="2"]') + "e.click();" + set("editor-text", "Typed"));
+  await pause();
+  await previewShows("document.getElementById('editor-source').hidden", true);
+  await previewShows("document.getElementById('editor-text').value", "Typed");
+
+  // A result closes only the dialog that asked for it.
+  await act(
+    "#editor-text",
+    submit + cancel + "document.querySelector('[data-status]').click();" + set("editor-text", "Next"),
+  );
+  await textBecomes(document, before.replace("[S]", "[Typed]"));
+  await pause();
+  await previewShows("document.getElementById('editor').hidden", false);
+  await previewShows("document.getElementById('editor-text').value", "Next");
+  await act("#editor-cancel", "e.click();");
+
+  // An open fence or container would take in what follows.
+  const changed = document.getText();
+  await act('[data-block="0"]', dblclick('[data-block="0"]'));
+  await previewShows(draft, "First");
+  for (const source of ["```", ":::panel{type=info}\nx"]) {
+    await act("#editor-source", set("editor-source", source));
+    await previewShows("document.querySelector('#editor [type=submit]').disabled", false);
+    await inPreview(`((${"() => {" + submit + "}"})(), true)`);
+    await previewShows("document.getElementById('editor-failure').hidden", false);
+    assert.equal(document.getText(), changed, source);
+  }
+  await act("#editor-source", set("editor-source", "One\n\nTwo"));
+  await inPreview(`((${"() => {" + submit + "}"})(), true)`);
+  const eol = document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+  await textBecomes(document, changed.replace("First", `One${eol}${eol}Two`));
+  await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+  await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+}
+
 const submit = "document.getElementById('editor').requestSubmit();";
 const set = (id: string, value: string) =>
   `const f = document.getElementById('${id}'); f.value = ${JSON.stringify(value)}; ` +
@@ -164,6 +226,8 @@ async function edits(): Promise<void> {
     await act("#editor-cancel", "e.click();");
     assert.equal(readFileSync(file, "utf8"), saved, "nothing is saved");
     await document.save();
+
+    await dialogs();
 
     // An untitled document.
     await closeAll();

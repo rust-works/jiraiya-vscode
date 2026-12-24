@@ -1,7 +1,15 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { lacksSourceMap } from "../../src/convert";
-import { blockLines, blockSource, changedRange, editAdf, parseRequest, spliceRefusal } from "../../src/edit";
+import {
+  blockLines,
+  blockSource,
+  changedRange,
+  editAdf,
+  onlyBlockChanged,
+  parseRequest,
+  spliceRefusal,
+} from "../../src/edit";
 import { AdfNode, renderAdf } from "../../src/render";
 
 const status = (text: string, color = "blue"): AdfNode => ({ type: "status", attrs: { text, color } });
@@ -40,14 +48,14 @@ test("changes only the node that is named, in a copy", () => {
   const before = JSON.stringify(doc);
   const ticked = editAdf(doc, { type: "task", revision: 1, index: 0, done: true })!;
   assert.equal(ticked.content![1].content![0].attrs!.state, "DONE");
-  const changed = editAdf(doc, { type: "status", revision: 1, index: 1, text: "New", color: "green" })!;
+  const changed = editAdf(doc, { type: "status", id: 1, revision: 1, index: 1, text: "New", color: "green" })!;
   assert.deepEqual(changed.content![1].content![0].content![0].attrs, { text: "New", color: "green" });
   assert.equal(JSON.stringify(doc), before);
 });
 
 test("refuses a missing node, no change, and a colour that ADF does not name", () => {
   const of = (index: number, text: string, color: string) =>
-    editAdf(doc, { type: "status", revision: 1, index, text, color });
+    editAdf(doc, { type: "status", id: 1, revision: 1, index, text, color });
   assert.equal(editAdf(doc, { type: "task", revision: 1, index: 2, done: true }), undefined);
   assert.equal(editAdf(doc, { type: "task", revision: 1, index: 0, done: false }), undefined);
   assert.equal(of(0, "A", "blue"), undefined);
@@ -57,11 +65,11 @@ test("refuses a missing node, no change, and a colour that ADF does not name", (
 });
 
 test("accepts only well-formed messages", () => {
-  const base = { revision: 1, index: 0 };
+  const base = { id: 1, revision: 1, index: 0 };
   for (const good of [
-    { ...base, type: "task", done: false },
+    { revision: 1, index: 0, type: "task", done: false },
     { ...base, type: "status", text: "x", color: "red" },
-    { ...base, type: "source" },
+    { revision: 1, index: 0, type: "source" },
     { ...base, type: "block", source: "" },
   ]) {
     assert.deepEqual(parseRequest(good), good);
@@ -70,6 +78,8 @@ test("accepts only well-formed messages", () => {
     "ready",
     null,
     { ...base, type: "other" },
+    { ...base, type: "block", source: "a", id: undefined },
+    { ...base, type: "status", text: "x", color: "red", id: "1" },
     { ...base, type: "task", done: "yes" },
     { ...base, type: "source", index: -1 },
     { ...base, type: "source", index: 1.5 },
@@ -85,6 +95,17 @@ test("accepts only well-formed messages", () => {
   ]) {
     assert.equal(parseRequest(bad), undefined, JSON.stringify(bad)?.slice(0, 80));
   }
+});
+
+test("lets an edit change its own block only", () => {
+  const of = (...texts: string[]): AdfNode => ({ type: "doc", content: texts.map((t) => status(t)) });
+  const before = of("a", "b", "c", "c");
+  assert.ok(onlyBlockChanged(before, of("a", "B", "c", "c"), 1));
+  assert.ok(onlyBlockChanged(before, of("a", "x", "y", "c", "c"), 1), "split");
+  assert.ok(onlyBlockChanged(before, of("a", "c", "c"), 1), "gone");
+  assert.ok(!onlyBlockChanged(before, of("a", "all"), 1), "swallows what follows");
+  assert.ok(!onlyBlockChanged(before, of("a", "all", "c"), 1), "swallows one of two alike");
+  assert.ok(!onlyBlockChanged(before, of("ab", "c", "c"), 1), "joins the block before");
 });
 
 test("trusts block lines only when they fit the document", () => {
