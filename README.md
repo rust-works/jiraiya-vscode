@@ -11,6 +11,7 @@ A prototype VS Code extension for JFM (JIRA-Flavoured Markdown), the format
   light and dark themes.
 - **Simple editing** in the preview: tick tasks, change a status, or edit the
   source of one block.
+- An optional **WYSIWYG editor**: type into the page itself.
 
 Your text is converted on your computer, and no credentials are needed.
 
@@ -69,6 +70,38 @@ untrusted workspace and for read-only documents.
 To tick a task or change a status, the extension writes the document to a
 temporary file that only you can read, for `convert splice`, and removes it.
 
+## WYSIWYG editor
+
+The text editor stays the default. To edit a page as it looks, run
+**JFM: Open in WYSIWYG Editor**, press the pencil button at the top of a
+Markdown editor, or pick **JFM WYSIWYG** from **Reopen Editor With**.
+
+You can type, format text, make headings and lists, tick tasks and add or delete
+table rows and columns. Macros, images, cards, mentions, statuses, dates and
+emoji are shown but cannot be changed here, though they can be deleted or moved
+with the text around them. So are nodes the editor does not know.
+
+The file stays the document. A moment after you stop typing, `convert splice`
+writes the change into it and leaves the rest byte for byte, frontmatter
+included. Nothing is saved for you. Undo, redo and save are VS Code's own, and
+changes made to the file elsewhere appear in the page.
+
+A change is not written, and the page says why, when JFM cannot say it exactly
+(`lossy=true`), when it would rewrite the whole document, when the result would
+not pass validation, or when it would read differently from what is shown. What
+you typed stays on screen. The same holds when the file changes while you have
+typing that is not yet in it.
+
+The view is read-only when the file does not already pass validation, when the
+workspace is not trusted, when the file system is read-only, and with a jiraiya
+that has no `convert splice` (no release up to 0.2.0 has it).
+
+The page loads nothing from the network. It uses
+[ProseMirror](https://prosemirror.net) and Atlassian's
+[`@atlaskit/adf-schema`](https://www.npmjs.com/package/@atlaskit/adf-schema),
+about 100 KB gzipped, with Atlassian's feature flags all off. Their licences are
+in `out/webview/THIRD_PARTY_NOTICES.txt` in the package.
+
 ## Settings
 
 | Setting        | Default    | Meaning                                                                    |
@@ -93,6 +126,13 @@ temporary file that only you can read, for `convert splice`, and removes it.
 - The preview does not colour code, and knows only common emoji by name. Others
   show as `:name:`.
 - The preview does not come back when VS Code restarts.
+- The WYSIWYG editor cannot add or change links, macros, images, mentions,
+  statuses, dates or panels. Use the text editor for those.
+- Pausing on an empty line in the WYSIWYG editor writes `::paragraph`, which is
+  how JFM says an empty paragraph.
+- Closing the WYSIWYG editor drops what it could not write, and typing from the
+  last third of a second.
+- It reads the whole document after every pause, so very large pages lag.
 
 ## Development
 
@@ -101,8 +141,9 @@ npm test                  # message parsing, grammar and rendering
 npm run test:integration  # in a real VS Code, with the installed jiraiya
 ```
 
-The integration test of editing is skipped unless the jiraiya in use can do it.
-`JFM_TEST_JIRAIYA=/path/to/jiraiya npm run test:integration` picks another one.
+The unit and integration tests of editing are skipped unless the jiraiya in use can do it.
+`JFM_TEST_JIRAIYA=/path/to/jiraiya` in front of either picks another one. CI has
+no jiraiya, so it runs neither.
 
 `npm test` also renders every parent and child, and every pair of marks, that the ADF schema allows,
 a list of attribute values (`test/coverage/variants.ts`), and every example in the JFM specification.

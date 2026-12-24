@@ -48,6 +48,11 @@ export async function runSplice(
   }
 }
 
+/** Whether this jiraiya has `convert splice`, without which nothing can be saved. */
+export async function canSplice(command: string, signal: AbortSignal): Promise<boolean> {
+  return (await run(command, ["convert", "splice", "--help"], "", signal)).exitCode === 0;
+}
+
 /** Whether a failed run shows that this jiraiya has no `--source-map`. */
 export function lacksSourceMap({ exitCode, stderr }: Run): boolean {
   return exitCode !== 0 && /unexpected argument '--source-map'/.test(stderr);

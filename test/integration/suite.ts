@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { wysiwyg } from "./wysiwyg";
 import { inPreview } from "./webview";
 
 async function diagnosticsFor(uri: vscode.Uri, count: number): Promise<vscode.Diagnostic[]> {
@@ -24,6 +25,7 @@ export async function run(): Promise<void> {
   await validates();
   await previews();
   await withOldJiraiya();
+  await wysiwyg(canSplice());
   if (canEdit()) await edits();
   else console.log("SKIPPED: editing, which this jiraiya cannot do. Set JFM_TEST_JIRAIYA.");
 }
@@ -33,6 +35,10 @@ const jiraiya = () => vscode.workspace.getConfiguration("jfm").get<string>("path
 function canEdit(): boolean {
   const run = spawnSync(jiraiya(), ["convert", "to-adf", "--source-map"], { input: "x" });
   return run.status === 0;
+}
+
+function canSplice(): boolean {
+  return spawnSync(jiraiya(), ["convert", "splice", "--help"]).status === 0;
 }
 
 async function closeAll(): Promise<void> {

@@ -1,0 +1,84 @@
+body {
+  margin: 0;
+  padding: 0 24px 40px;
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editor-background);
+  font: 14px/1.6 var(--vscode-font-family);
+}
+header { position: sticky; top: 0; z-index: 2; background: var(--vscode-editor-background); }
+#toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--vscode-widget-border, #8884); }
+[hidden] { display: none !important; }
+button {
+  font: inherit;
+  font-size: 12px;
+  border: 0;
+  border-radius: 3px;
+  padding: 2px 8px;
+  cursor: pointer;
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+}
+button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+#notice {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500);
+  background: var(--vscode-inputValidation-warningBackground, #b8950022);
+}
+#title { max-width: 820px; margin-top: 16px; }
+#subtitle { color: var(--vscode-descriptionForeground); }
+#page-title { font-size: 2em; font-weight: 600; }
+
+.ProseMirror { position: relative; max-width: 820px; white-space: pre-wrap; overflow-wrap: break-word; font-variant-ligatures: none; outline: none; padding-top: 8px; }
+.ProseMirror li { position: relative; }
+.ProseMirror-hideselection *::selection { background: transparent; }
+.ProseMirror-separator { display: inline !important; width: 0 !important; height: 0 !important; }
+.ProseMirror-selectednode { outline: 2px solid var(--vscode-focusBorder); }
+.ProseMirror-gapcursor { display: none; }
+a { color: var(--vscode-textLink-foreground); }
+table { border-collapse: collapse; width: 100%; }
+td, th { border: 1px solid var(--vscode-widget-border, #8886); padding: 4px 8px; vertical-align: top; min-width: 2em; }
+th { background: var(--vscode-textBlockQuote-background); }
+.selectedCell { background: var(--vscode-editor-selectionBackground); }
+pre, code { font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background); }
+pre { padding: 8px; }
+blockquote { margin-left: 0; padding-left: 12px; border-left: 3px solid var(--vscode-textBlockQuote-border); }
+
+.panel { border-radius: 4px; border-left: 4px solid #1d7afc; padding: 1px 12px; margin: 8px 0; background: #1d7afc22; }
+.panel[data-type="note"] { border-color: #8270db; background: #8270db22; }
+.panel[data-type="success"] { border-color: #22a06b; background: #22a06b22; }
+.panel[data-type="warning"] { border-color: #cf9f02; background: #cf9f0222; }
+.panel[data-type="error"] { border-color: #e34935; background: #e3493522; }
+.layout { display: flex; gap: 16px; }
+.column { flex: 1; min-width: 0; }
+.expand, .macro { border: 1px solid var(--vscode-widget-border, #8886); border-radius: 4px; padding: 0 12px; margin: 8px 0; }
+.expand::before, .macro::before { content: attr(data-title); display: block; font-weight: 600; color: var(--vscode-descriptionForeground); padding-top: 6px; }
+.locked { border: 1px dashed var(--vscode-descriptionForeground); border-radius: 3px; padding: 0 4px; background: var(--vscode-textBlockQuote-background); }
+div.locked { padding: 8px; margin: 8px 0; }
+.locked-mention, .locked-status, .locked-date { border-style: solid; }
+.locked-emoji { border: 0; background: none; padding: 0; }
+.locked-status { font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.locked-status[data-color="blue"] { background: #1d7afc44; }
+.locked-status[data-color="green"] { background: #22a06b44; }
+.locked-status[data-color="red"] { background: #e3493544; }
+.locked-status[data-color="yellow"] { background: #cf9f0244; }
+.locked-status[data-color="purple"] { background: #8270db44; }
+.tasks, .decisions { list-style: none; padding-left: 4px; }
+.task { display: flex; gap: 8px; align-items: baseline; }
+.task-content { flex: 1; min-width: 0; }
+.decision::before { content: "\25C7  "; }
+.fabric-editor-align-center { text-align: center; }
+.fabric-editor-align-end { text-align: right; }
+.fabric-editor-indentation-mark { margin-left: 30px; }
+.fabric-editor-indentation-mark[data-level="2"] { margin-left: 60px; }
+.fabric-editor-indentation-mark[data-level="3"] { margin-left: 90px; }
+.fabric-editor-indentation-mark[data-level="4"] { margin-left: 120px; }
+.fabric-editor-indentation-mark[data-level="5"] { margin-left: 150px; }
+.fabric-editor-indentation-mark[data-level="6"] { margin-left: 180px; }
+.fabric-editor-annotation { border-bottom: 2px solid #cf9f02; }
+.task p, .tasks p { margin: 0; }
+th > p, td > p { margin: 4px 0; }
+th { text-align: left; }
+/* Atlassian's highlights are pale, so their text is dark in every theme. */
+:where(.highlighted) { color: #172b4d; }
+.coloured .highlighted { color: inherit; }

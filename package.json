@@ -1,7 +1,7 @@
 {
   "name": "jiraiya-vscode",
   "displayName": "JFM (jiraiya)",
-  "description": "Highlighting, validation and live preview with simple editing for JIRA-Flavoured Markdown",
+  "description": "Highlighting, validation, live preview and an optional WYSIWYG editor for JIRA-Flavoured Markdown",
   "version": "0.0.1",
   "publisher": "rust-works",
   "private": true,
@@ -24,7 +24,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Editing from the preview is off until the workspace is trusted."
+      "description": "Editing from the preview and the WYSIWYG editor is off until the workspace is trusted."
     }
   },
   "contributes": {
@@ -48,6 +48,12 @@
         "title": "Open Preview to the Side",
         "category": "JFM",
         "icon": "$(eye)"
+      },
+      {
+        "command": "jfm.openWysiwyg",
+        "title": "Open in WYSIWYG Editor",
+        "category": "JFM",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -56,11 +62,20 @@
           "command": "jfm.showPreviewToSide",
           "when": "editorLangId == markdown",
           "group": "navigation"
+        },
+        {
+          "command": "jfm.openWysiwyg",
+          "when": "editorLangId == markdown",
+          "group": "navigation"
         }
       ],
       "commandPalette": [
         {
           "command": "jfm.showPreviewToSide",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "jfm.openWysiwyg",
           "when": "editorLangId == markdown"
         }
       ]
@@ -90,25 +105,52 @@
           "description": "Which files are validated as you type."
         }
       }
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "jfm.wysiwyg",
+        "displayName": "JFM WYSIWYG",
+        "selector": [
+          {
+            "filenamePattern": "*.md"
+          },
+          {
+            "filenamePattern": "*.markdown"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
   },
   "scripts": {
-    "compile": "tsc -p .",
+    "compile": "tsc -p . && tsc -p webview && node build.mjs",
     "test": "npm run compile && node --test out/test/unit/*.test.js",
     "test:integration": "npm run compile && node out/test/integration/run.js",
     "coverage:generate": "npm run compile && node out/test/coverage/generate.js",
     "package": "npm run compile && vsce package"
   },
   "devDependencies": {
+    "@atlaskit/adf-schema": "57.9.3",
+    "@atlaskit/editor-prosemirror": "^9.1.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.20.8",
     "@types/vscode": "~1.90.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "mocha": "^12.0.3",
     "parse5": "^8.1.1",
+    "prosemirror-schema-list": "^1.6.1",
+    "prosemirror-tables": "^1.8.5",
     "typescript": "^7.1.2",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1"
+  },
+  "overrides": {
+    "prosemirror-model": "1.25.9",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-view": "1.41.9",
+    "prosemirror-transform": "1.12.0",
+    "prosemirror-keymap": "1.2.3"
   }
 }

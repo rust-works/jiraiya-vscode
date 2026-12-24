@@ -6,7 +6,7 @@ interface Target {
 }
 
 /** Runs `expression` in a preview's page, or gives undefined if there is none. */
-async function evaluateIn(target: Target, expression: string): Promise<unknown> {
+async function evaluateIn(target: Target, expression: string, marker: string): Promise<unknown> {
   const socket = new WebSocket(target.webSocketDebuggerUrl!);
   try {
     await new Promise((done, failed) => {
@@ -17,7 +17,7 @@ async function evaluateIn(target: Target, expression: string): Promise<unknown> 
     // VS Code puts the page in a frame of its own, named `active-frame`.
     const code = `(() => {
       const document = globalThis.document.getElementById("active-frame")?.contentDocument;
-      return document?.getElementById("content") ? (${expression}) : undefined;
+      return document?.getElementById("${marker}") ? (${expression}) : undefined;
     })()`;
     socket.send(
       JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: code, returnByValue: true } }),
@@ -29,12 +29,21 @@ async function evaluateIn(target: Target, expression: string): Promise<unknown> 
 }
 
 /** The value of `expression`, which may use the preview's `document`. */
-export async function inPreview(expression: string): Promise<unknown> {
+export function inPreview(expression: string): Promise<unknown> {
+  return inPage("content", expression);
+}
+
+/** The same, in the WYSIWYG editor's page. */
+export function inEditor(expression: string): Promise<unknown> {
+  return inPage("toolbar", expression);
+}
+
+async function inPage(marker: string, expression: string): Promise<unknown> {
   const targets = (await (
     await fetch(`http://127.0.0.1:${process.env.JFM_TEST_PORT}/json/list`)
   ).json()) as Target[];
   for (const target of targets.filter((t) => t.url.startsWith("vscode-webview://"))) {
-    const value = await evaluateIn(target, expression);
+    const value = await evaluateIn(target, expression, marker);
     if (value !== undefined) return value;
   }
   return undefined;
