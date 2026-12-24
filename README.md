@@ -77,3 +77,12 @@ Some things are therefore only labelled:
 npm test                  # message parsing, grammar and rendering
 npm run test:integration  # in a real VS Code, with the installed jiraiya
 ```
+
+`npm test` also renders every parent and child, and every pair of marks, that the ADF schema allows,
+a list of attribute values (`test/coverage/variants.ts`), and every example in the JFM specification.
+It reads the schema and examples from `test/fixtures/coverage.json`. After a change to either in
+jiraiya, make that file again from a checkout of jiraiya with a debug build:
+
+```bash
+npm run coverage:generate -- ../jiraiya
+```

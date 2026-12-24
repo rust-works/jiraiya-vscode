@@ -95,6 +95,7 @@
     "compile": "tsc -p .",
     "test": "npm run compile && node --test out/test/unit/*.test.js",
     "test:integration": "npm run compile && node out/test/integration/run.js",
+    "coverage:generate": "npm run compile && node out/test/coverage/generate.js",
     "package": "npm run compile && vsce package"
   },
   "devDependencies": {
@@ -104,6 +105,7 @@
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "mocha": "^12.0.3",
+    "parse5": "^8.1.1",
     "typescript": "^7.1.2",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1"
