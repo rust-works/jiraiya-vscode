@@ -1,5 +1,6 @@
 // The WYSIWYG editor, driven through its page in a real VS Code.
 import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -225,6 +226,38 @@ async function withJiraiya(first: string, work: () => Promise<void>): Promise<vo
 
 const notice = "document.getElementById('notice').hidden ? '' : document.getElementById('notice-text').textContent";
 
+const textMaps = () =>
+  spawnSync(vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya"), [
+    "convert", "to-adf", "--source-map", "--text-map", "--help",
+  ]).status === 0;
+
+/** With the text beside it, each cursor follows the other. */
+async function cursors(uri: vscode.Uri): Promise<void> {
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  const document = await vscode.workspace.openTextDocument(uri);
+  const editor = await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+  await vscode.commands.executeCommand("jfm.openWysiwygToSide", uri);
+  await reset(document, "# Title\n\n- one\n- two **bold** end\n", "!!document.querySelector('.ProseMirror li strong')");
+  await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+  // Within "bold", after "bo".
+  editor.selection = new vscode.Selection(3, 6, 3, 6);
+  editor.selection = new vscode.Selection(3, 10, 3, 10);
+  const caret =
+    "(() => { const c = document.querySelector('.jfm-caret'); if (!c) return ''; " +
+    "return c.closest('li').textContent + '|' + c.previousSibling.textContent; })()";
+  await shows(caret, "two bold end|bo");
+
+  await vscode.commands.executeCommand("workbench.action.focusSecondEditorGroup");
+  await sleep(500);
+  await at(".ProseMirror li:first-child p", "true");
+  const where = () => {
+    const shown = vscode.window.visibleTextEditors.find((e) => e.document === document);
+    return `${shown?.selection.active.line}:${shown?.selection.active.character}`;
+  };
+  await eventually(where, "2:5", "the text editor's cursor");
+  assert.equal(await inEditor("!!document.querySelector('.jfm-caret')"), false);
+}
+
 export async function wysiwyg(canSplice: boolean): Promise<void> {
   const folder = mkdtempSync(join(tmpdir(), "jfm-wysiwyg-"));
   const file = join(folder, "page.md");
@@ -354,6 +387,8 @@ export async function wysiwyg(canSplice: boolean): Promise<void> {
     await whileWriting(document, file);
     await closing(uri);
     await closingRefused(uri);
+    if (textMaps()) await cursors(uri);
+    else console.log("SKIPPED: cursor sync, which this jiraiya cannot do. Set JFM_TEST_JIRAIYA.");
     await document.save();
   } finally {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");

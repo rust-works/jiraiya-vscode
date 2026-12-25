@@ -17,16 +17,19 @@ import type { FromPage, ToPage } from "../src/wysiwyg/messages";
 import { load, save, schema } from "../src/wysiwyg/model";
 import { Sync } from "../src/wysiwyg/sync";
 import { splitItem, toggleFormat } from "./commands";
+import { moveTo, placeOf, remoteCursor } from "./cursor";
 import { markViews, nodeViews } from "./views";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
 const DELAY_MS = 100;
+const CURSOR_MS = 50;
 const vscode = acquireVsCodeApi();
 const byId = (id: string) => document.getElementById(id)!;
 
 let view: EditorView | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let cursorTimer: ReturnType<typeof setTimeout> | undefined;
 /** The last copy made here, and its HTML, to know it when it is pasted. */
 let copied: { slice: Slice; html: string } | undefined;
 let copying: Slice | undefined;
@@ -57,6 +60,15 @@ function changed(): void {
   sync.changed();
   clearTimeout(timer);
   timer = setTimeout(send, DELAY_MS);
+}
+
+/** Tells where the cursor is, once the file holds what it is a place in. */
+function cursorMoved(): void {
+  clearTimeout(cursorTimer);
+  cursorTimer = setTimeout(() => {
+    if (!view?.hasFocus() || sync.pending) return;
+    vscode.postMessage({ type: "cursor", revision: sync.revision, ...placeOf(view) });
+  }, CURSOR_MS);
 }
 
 /** Editable unless read-only, or waiting to see what an undo gives. */
@@ -103,6 +115,7 @@ const commands: Record<string, Command> = {
 // Only used while the page holds what the file does not: see `undoOrRedo`.
 const plugins = () => [
   history(),
+  remoteCursor(),
   keymap({
     "Mod-b": commands.bold,
     "Mod-i": commands.italic,
@@ -139,6 +152,7 @@ function create(doc: PMNode): EditorView {
     dispatchTransaction(tr) {
       created.updateState(created.state.apply(tr));
       if (tr.docChanged && !tr.getMeta("fromFile")) changed();
+      if (tr.selectionSet) cursorMoved();
     },
   });
   return created;
@@ -207,8 +221,14 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
       refresh();
       notice(data.reason, sync.conflict);
       break;
+    case "cursor":
+      if (view && !view.hasFocus() && !sync.pending && data.revision === sync.revision) moveTo(view, data);
+      break;
     case "applied":
-      if (sync.applied(data.seq, data.revision)) notice(undefined);
+      if (sync.applied(data.seq, data.revision)) {
+        notice(undefined);
+        cursorMoved();
+      }
       refresh();
       break;
     case "refused":

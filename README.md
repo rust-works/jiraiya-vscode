@@ -109,6 +109,14 @@ The page loads nothing from the network. It uses
 about 100 KB gzipped, with Atlassian's feature flags all off. Their licences are
 in `out/webview/THIRD_PARTY_NOTICES.txt` in the package.
 
+To see the text beside it, run **JFM: Open in WYSIWYG Editor to the Side**.
+The cursor is then carried between the two: move it in one, and the other moves
+to the same place and scrolls there, without taking the focus. It needs a
+jiraiya with `convert to-adf --text-map`; without one the cursors stay apart.
+It follows text that reads the same on both sides. Within a macro, a mention or
+a status it goes to the start of the block, and it waits while there is typing
+that is not yet in the file.
+
 ## Settings
 
 | Setting        | Default    | Meaning                                                                    |

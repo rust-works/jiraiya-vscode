@@ -54,6 +54,11 @@
         "title": "Open in WYSIWYG Editor",
         "category": "JFM",
         "icon": "$(edit)"
+      },
+      {
+        "command": "jfm.openWysiwygToSide",
+        "title": "Open in WYSIWYG Editor to the Side",
+        "category": "JFM"
       }
     ],
     "menus": {
@@ -76,6 +81,10 @@
         },
         {
           "command": "jfm.openWysiwyg",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "jfm.openWysiwygToSide",
           "when": "editorLangId == markdown"
         }
       ]

@@ -1,6 +1,7 @@
 // The messages between the WYSIWYG editor's page and the extension. Those from
 // the page are untrusted: only what passes `parseMessage` is obeyed.
 import type { AdfNode } from "../render";
+import type { Place } from "./cursor";
 
 export type FromPage =
   | { type: "ready" }
@@ -12,7 +13,9 @@ export type FromPage =
   /** The page as it is after a change, kept in case the editor is closed. */
   | { type: "draft"; revision: number; adf: AdfNode }
   /** The page holds nothing that the file does not. */
-  | { type: "clean" };
+  | { type: "clean" }
+  /** The cursor has moved, in the document as it is at `revision`. */
+  | ({ type: "cursor"; revision: number } & Place);
 
 export type ToPage =
   | { type: "doc"; revision: number; adf: AdfNode; readOnly?: string; title?: string; subtitle?: string }
@@ -21,7 +24,9 @@ export type ToPage =
   /** The answers to the `edit` numbered `seq`. */
   | { type: "applied"; seq: number; revision: number }
   | { type: "refused"; seq: number; reason: string }
-  | { type: "flush" };
+  | { type: "flush" }
+  /** Where the text editor's cursor is, in the document at `revision`. */
+  | ({ type: "cursor"; revision: number } & Place);
 
 const MAX_JSON = 20_000_000;
 const MAX_DEPTH = 100;
@@ -56,6 +61,13 @@ export function parseMessage(message: unknown): FromPage | undefined {
     case "flushed":
     case "clean":
       return { type };
+    case "cursor": {
+      const { block, offset } = message;
+      const path = Array.isArray(block) && block.length <= MAX_DEPTH && block.every(isCount);
+      return path && isCount(revision) && isCount(offset)
+        ? { type, revision, block: block as number[], offset }
+        : undefined;
+    }
     case "edit":
     case "draft": {
       if (!isCount(revision) || !isNode(adf, 0)) return undefined;

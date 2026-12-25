@@ -3,10 +3,11 @@
 // replaces what differs. Nothing is saved for the user.
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import { runFromAdf } from "../convert";
+import { runFromAdf, runTextMap } from "../convert";
 import { changedRange } from "../edit";
 import type { AdfNode } from "../render";
 import { pageTitle } from "../title";
+import { Mapped, toPlace, toSource } from "./cursor";
 import { FromPage, parseMessage, ToPage } from "./messages";
 import { stringifyLike } from "./numbers";
 import { meaning, read, Reading, write } from "./session";
@@ -14,6 +15,7 @@ import { meaning, read, Reading, write } from "./session";
 export const VIEW_TYPE = "jfm.wysiwyg";
 const DEBOUNCE_MS = 100;
 const FLUSH_MS = 3000;
+const CURSOR_MS = 50;
 
 export function registerWysiwyg(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
@@ -27,14 +29,19 @@ export function registerWysiwyg(context: vscode.ExtensionContext): void {
       // Kept when hidden, so that the cursor and a refused change are not lost.
       { webviewOptions: { retainContextWhenHidden: true } },
     ),
-    vscode.commands.registerCommand("jfm.openWysiwyg", async (uri?: vscode.Uri) => {
-      uri ??= vscode.window.activeTextEditor?.document.uri;
-      if (!uri) {
-        void vscode.window.showInformationMessage("Open a Markdown file first.");
-        return;
-      }
-      await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
-    }),
+    ...[
+      ["jfm.openWysiwyg", vscode.ViewColumn.Active],
+      ["jfm.openWysiwygToSide", vscode.ViewColumn.Beside],
+    ].map(([command, column]) =>
+      vscode.commands.registerCommand(command as string, async (uri?: vscode.Uri) => {
+        uri ??= vscode.window.activeTextEditor?.document.uri;
+        if (!uri) {
+          void vscode.window.showInformationMessage("Open a Markdown file first.");
+          return;
+        }
+        await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE, column);
+      }),
+    ),
   );
 }
 
@@ -53,6 +60,9 @@ class Editor {
   /** The text our own edit is about to make. */
   private expected: string | undefined;
   private flushed: (() => void) | undefined;
+  /** The text's map at one version, made when a cursor first needs it. */
+  private map: { version: number; mapped: Promise<Mapped | undefined> } | undefined;
+  private cursorTimer: NodeJS.Timeout | undefined;
 
   constructor(
     extensionUri: vscode.Uri,
@@ -75,6 +85,11 @@ class Editor {
         if (e.document.getText() === this.expected) return;
         this.reload(DEBOUNCE_MS);
       }),
+      vscode.window.onDidChangeTextEditorSelection((e) => {
+        // While this editor has the focus, the text editor follows, and does not lead.
+        if (!same(e.textEditor.document) || panel.active) return;
+        this.follow(e.textEditor);
+      }),
       vscode.workspace.onWillSaveTextDocument((e) => {
         if (same(e.document)) e.waitUntil(this.flush());
       }),
@@ -86,6 +101,7 @@ class Editor {
     panel.onDidDispose(() => {
       this.closed = true;
       clearTimeout(this.timer);
+      clearTimeout(this.cursorTimer);
       this.flushed?.();
       subscriptions.forEach((s) => s.dispose());
       // After the edits already sent, which are still written.
@@ -132,6 +148,52 @@ class Editor {
       case "flushed":
         this.flushed?.();
         break;
+      case "cursor":
+        void this.lead(message);
+        break;
+    }
+  }
+
+  /** The map of the text the page shows, or nothing if the file has moved on. */
+  private async mapped(): Promise<Mapped | undefined> {
+    const current = this.current;
+    if (!current || current.version !== this.document.version) return undefined;
+    if (this.map?.version !== current.version) {
+      const mapped = runTextMap(this.command(), current.text, this.abort.signal).then(
+        (run) => (run.exitCode === 0 ? (JSON.parse(run.stdout) as Mapped) : undefined),
+        // An older jiraiya, or none: there is no cursor sync.
+        () => undefined,
+      );
+      this.map = { version: current.version, mapped };
+    }
+    const mapped = await this.map.mapped;
+    return current.version === this.document.version ? mapped : undefined;
+  }
+
+  /** Puts the page's cursor where `editor`'s is. */
+  private follow(editor: vscode.TextEditor): void {
+    clearTimeout(this.cursorTimer);
+    this.cursorTimer = setTimeout(async () => {
+      const mapped = await this.mapped();
+      if (!mapped || this.closed || this.panel.active) return;
+      const { line, character } = editor.selection.active;
+      const place = toPlace(mapped, line + 1, character + 1);
+      if (place) this.post({ type: "cursor", revision: this.document.version, ...place });
+    }, CURSOR_MS);
+  }
+
+  /** Puts the cursor of each text editor of this document where the page's is. */
+  private async lead({ revision, block, offset }: Extract<FromPage, { type: "cursor" }>): Promise<void> {
+    const editors = () => vscode.window.visibleTextEditors.filter((e) => e.document === this.document);
+    if (!this.panel.active || editors().length === 0) return;
+    const mapped = await this.mapped();
+    if (!mapped || !this.panel.active || revision !== this.document.version) return;
+    const source = toSource(mapped, { block, offset });
+    if (!source) return;
+    const at = this.document.validatePosition(new vscode.Position(source.line - 1, source.column - 1));
+    for (const editor of editors()) {
+      editor.selection = new vscode.Selection(at, at);
+      editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
   }
 
@@ -190,6 +252,9 @@ class Editor {
     // A draft from before this text is not to be written over it.
     this.lineage = new Set([version]);
     this.post({ type: "doc", revision: version, adf: reading.adf, readOnly: reading.readOnly, ...pageTitle(text) });
+    // After a change made in the text editor, its cursor still leads.
+    const editor = vscode.window.activeTextEditor;
+    if (!this.panel.active && editor?.document === this.document) this.follow(editor);
   }
 
   private async apply({ seq, revision, adf }: Extract<FromPage, { type: "edit" }>): Promise<void> {

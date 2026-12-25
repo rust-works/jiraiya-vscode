@@ -28,6 +28,12 @@ export function runToAdf(
   return run(command, args, text, signal);
 }
 
+/** `to-adf` with where the blocks and their text stand. Needs a jiraiya with `--text-map`. */
+export function runTextMap(command: string, text: string, signal: AbortSignal): Promise<Run> {
+  const args = ["convert", "to-adf", "--compact", "--no-validate", "--source-map", "--text-map"];
+  return run(command, args, text, signal);
+}
+
 /**
  * Writes `adf` back into `original` with `jiraiya convert splice`, which prints
  * the new document and reports on stderr. The original has to be a file, so it

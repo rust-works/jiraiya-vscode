@@ -82,3 +82,6 @@ th { text-align: left; }
 /* Atlassian's highlights are pale, so their text is dark in every theme. */
 :where(.highlighted) { color: #172b4d; }
 .coloured .highlighted { color: inherit; }
+
+/* The text editor's cursor, while this page does not have the focus. */
+.jfm-caret { display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; outline: 1px solid var(--vscode-editorCursor-foreground, currentColor); }
