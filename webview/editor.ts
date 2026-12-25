@@ -21,7 +21,7 @@ import { markViews, nodeViews } from "./views";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
-const DELAY_MS = 300;
+const DELAY_MS = 100;
 const vscode = acquireVsCodeApi();
 const byId = (id: string) => document.getElementById(id)!;
 

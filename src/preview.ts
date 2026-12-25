@@ -18,7 +18,7 @@ import { LatestRunner } from "./latest";
 import { AdfNode, renderAdf } from "./render";
 import { pageTitle } from "./title";
 
-const DEBOUNCE_MS = 300;
+const DEBOUNCE_MS = 100;
 
 /** A rendering that can be edited: exactly what it was made from. */
 interface Rendered {

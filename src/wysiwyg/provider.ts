@@ -12,7 +12,7 @@ import { stringifyLike } from "./numbers";
 import { meaning, read, Reading, write } from "./session";
 
 export const VIEW_TYPE = "jfm.wysiwyg";
-const DEBOUNCE_MS = 200;
+const DEBOUNCE_MS = 100;
 const FLUSH_MS = 3000;
 
 export function registerWysiwyg(context: vscode.ExtensionContext): void {
