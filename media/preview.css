@@ -1,9 +1,10 @@
-/* Follows the VS Code theme for the page, and Confluence for its parts. */
+/* Confluence's colours and type, light or dark as the VS Code theme is. A high
+   contrast theme keeps its own colours for the page. */
 body {
-  --text: var(--vscode-editor-foreground, #292a2e);
-  --page: var(--vscode-editor-background, #fff);
-  --subtle: var(--vscode-descriptionForeground, #505258);
-  --link: var(--vscode-textLink-foreground, #1868db);
+  --text: #292a2e;
+  --page: #fff;
+  --subtle: #505258;
+  --link: #1868db;
   --border: #0b120e24;
   --sunken: #0515240f;
   --info: #e9f2fe;       --info-icon: #357de8;
@@ -22,12 +23,16 @@ body {
   padding: 0;
   color: var(--text);
   background: var(--page);
-  font: 16px/1.5 var(--vscode-markdown-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  font: 16px/1.714 "Atlassian Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, sans-serif;
   overflow-wrap: break-word;
 }
 
 body.vscode-dark,
 body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+  --text: #cecfd2;
+  --page: #1f1f21;
+  --subtle: #a9abaf;
+  --link: #669df1;
   --border: #e3e4f22e;
   --sunken: #ffffff12;
   --info: #1c2b42;       --info-icon: #669df1;
@@ -44,7 +49,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 /* The class twice, to win over the dark colours above. */
-body.vscode-high-contrast.vscode-high-contrast { --border: var(--vscode-contrastBorder); }
+body.vscode-high-contrast.vscode-high-contrast {
+  --text: var(--vscode-editor-foreground);
+  --page: var(--vscode-editor-background);
+  --subtle: var(--vscode-descriptionForeground);
+  --link: var(--vscode-textLink-foreground);
+  --border: var(--vscode-contrastBorder);
+}
 body.vscode-high-contrast .panel,
 body.vscode-high-contrast .status { outline: 1px solid var(--border); }
 
@@ -74,14 +85,14 @@ body.vscode-high-contrast .status { outline: 1px solid var(--border); }
 /* Text */
 p, h1, h2, h3, h4, h5, h6, li, summary, figcaption, .table-caption { white-space: pre-wrap; }
 p { margin: 12px 0 0; }
-h1, h2, h3, h4, h5, h6 { margin: 1.4em 0 0; line-height: 1.25; font-weight: 600; }
-h1 { font-size: 24px; }
-h2 { font-size: 20px; }
-h3 { font-size: 16px; }
-h4 { font-size: 14px; }
-h5 { font-size: 12px; }
+h1, h2, h3, h4, h5, h6 { margin: 1.4em 0 0; line-height: 1.2; font-weight: 600; }
+h1 { font-size: 27.4px; }
+h2 { font-size: 22.9px; }
+h3 { font-size: 20px; }
+h4 { font-size: 16px; }
+h5 { font-size: 14px; }
 h6 { font-size: 11px; color: var(--subtle); }
-.page-title { margin: 0 0 24px; font-size: 32px; }
+.page-title { margin: 0 0 24px; font-size: 28px; }
 .page-subtitle { margin: 0 0 4px; color: var(--subtle); font-size: 14px; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -107,10 +118,10 @@ blockquote { margin: 12px 0 0; padding: 0 0 0 16px; border: 0; border-left: 2px 
 .colored { color: var(--fg); }
 .highlight { padding: 0 2px; border-radius: 3px; }
 :is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) .tinted {
-  background: oklch(from var(--bg) clamp(0.3, calc(1.25 - l), 0.5) calc(c * 1.2) h);
+  background: oklab(from var(--bg) clamp(0.3, calc(1.25 - l), 0.5) calc(a * 1.2) calc(b * 1.2));
 }
 :is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) .colored {
-  color: oklch(from var(--fg) max(l, 0.72) c h);
+  color: oklab(from var(--fg) max(l, 0.72) a b);
 }
 
 /* Lists */

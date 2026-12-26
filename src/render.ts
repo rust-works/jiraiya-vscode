@@ -208,7 +208,7 @@ function tableOfContents(attrs: Attrs, cx: Context): string {
 
 // ---- Small pieces ----
 
-function icon(name: "info" | "note" | "success" | "warning" | "error" | "link" | "file" | "decision"): string {
+export function icon(name: "info" | "note" | "success" | "warning" | "error" | "link" | "file" | "decision"): string {
   const shapes = {
     info: '<circle cx="8" cy="8" r="7"/><path class="cut" d="M8 7.2v4M8 4.4v.6"/>',
     note: '<rect x="2" y="1" width="12" height="14" rx="1.5"/><path class="cut" d="M5 5h6M5 8h6M5 11h3"/>',
@@ -236,19 +236,19 @@ function inlinePlaceholder(label: string, title = ""): string {
   return `<span class="placeholder-inline" title="${esc(shorten(title))}">${esc(shorten(label))}</span>`;
 }
 
-function emojiText(attrs: Attrs): string {
+export function emojiText(attrs: Attrs): string {
   const shortName = str(attrs, "shortName");
   return emojiCharacter(shortName, str(attrs, "id"), str(attrs, "text")) ?? shortName;
 }
 
-function mentionText(attrs: Attrs): string {
+export function mentionText(attrs: Attrs): string {
   const text = str(attrs, "text") || str(attrs, "id") || "unknown";
   return text.startsWith("@") ? text : `@${text}`;
 }
 
 const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
-function dateText(attrs: Attrs): string {
+export function dateText(attrs: Attrs): string {
   const raw = attrs.timestamp;
   const ms = typeof raw === "string" && /^-?\d+$/.test(raw) ? Number(raw) : raw;
   const date = new Date(typeof ms === "number" ? ms : NaN);

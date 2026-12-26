@@ -399,6 +399,7 @@ function shell(webview: vscode.Webview, scripts: vscode.Uri, media: vscode.Uri):
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="${file(media, "preview.css")}">
 <link rel="stylesheet" href="${file(media, "editor.css")}">
 <title>JFM editor</title>
 </head>
@@ -408,8 +409,8 @@ function shell(webview: vscode.Webview, scripts: vscode.Uri, media: vscode.Uri):
 <div id="notice" role="status" hidden><span id="notice-text"></span>
 <button type="button" id="discard" hidden>Load the file, dropping what is not in it</button></div>
 </header>
-<div id="title" hidden><div id="subtitle"></div><div id="page-title"></div></div>
-<main id="editor"></main>
+<div id="title" hidden><p id="subtitle" class="page-subtitle"></p><h1 id="page-title" class="page-title"></h1></div>
+<main id="content"></main>
 <script nonce="${nonce}" src="${file(scripts, "editor.js")}"></script>
 </body>
 </html>`;

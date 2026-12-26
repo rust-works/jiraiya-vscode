@@ -131,7 +131,7 @@ const plugins = () => [
 
 function create(doc: PMNode): EditorView {
   const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
-  const created: EditorView = new EditorView(byId("editor"), {
+  const created: EditorView = new EditorView(byId("content"), {
     state: EditorState.create({ doc, plugins: plugins() }),
     nodeViews,
     markViews,
