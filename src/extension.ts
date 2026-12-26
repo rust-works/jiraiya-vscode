@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { runToAdf } from "./convert";
 import { isJfm, parseOutput, Problem } from "./diagnostics";
 import { Previews } from "./preview";
+import { registerTextInput } from "./text/input";
 import { registerWysiwyg } from "./wysiwyg/provider";
 
 const DEBOUNCE_MS = 400;
@@ -104,5 +105,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
   new Previews(context);
   registerWysiwyg(context);
+  registerTextInput(context);
   vscode.workspace.textDocuments.forEach((d) => refresh(d));
 }

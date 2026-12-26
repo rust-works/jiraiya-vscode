@@ -59,6 +59,102 @@
         "command": "jfm.openWysiwygToSide",
         "title": "Open in WYSIWYG Editor to the Side",
         "category": "JFM"
+      },
+      {
+        "command": "jfm.text.bold",
+        "title": "Bold",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.italic",
+        "title": "Italic",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.underline",
+        "title": "Underline",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.strike",
+        "title": "Strikethrough",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.code",
+        "title": "Code",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.paragraph",
+        "title": "Paragraph",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading1",
+        "title": "Heading 1",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading2",
+        "title": "Heading 2",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading3",
+        "title": "Heading 3",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading4",
+        "title": "Heading 4",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading5",
+        "title": "Heading 5",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading6",
+        "title": "Heading 6",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.orderedList",
+        "title": "Numbered List",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.bulletList",
+        "title": "Bulleted List",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.quote",
+        "title": "Quote",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.text.table",
+        "title": "Insert Table",
+        "category": "JFM",
+        "enablement": "jfm.textInput"
       }
     ],
     "menus": {
@@ -86,6 +182,70 @@
         {
           "command": "jfm.openWysiwygToSide",
           "when": "editorLangId == markdown"
+        },
+        {
+          "command": "jfm.text.bold",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.italic",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.underline",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.strike",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.code",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.paragraph",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.heading1",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.heading2",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.heading3",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.heading4",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.heading5",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.heading6",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.orderedList",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.bulletList",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.quote",
+          "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.text.table",
+          "when": "editorLangId == markdown && jfm.textInput"
         }
       ]
     },
@@ -112,6 +272,12 @@
           ],
           "default": "jfmFiles",
           "description": "Which files are validated as you type."
+        },
+        "jfm.textEditorInput": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "In the text editor of a JFM file, offer a menu on `/`, turn `//` into today's date, and take the formatting shortcuts."
         }
       }
     },
@@ -128,6 +294,104 @@
           }
         ],
         "priority": "option"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "jfm.text.bold",
+        "key": "ctrl+b",
+        "mac": "cmd+b",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.italic",
+        "key": "ctrl+i",
+        "mac": "cmd+i",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.underline",
+        "key": "ctrl+u",
+        "mac": "cmd+u",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.strike",
+        "key": "ctrl+shift+s",
+        "mac": "cmd+shift+s",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.code",
+        "key": "ctrl+shift+m",
+        "mac": "cmd+shift+m",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.paragraph",
+        "key": "ctrl+alt+0",
+        "mac": "cmd+alt+0",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading1",
+        "key": "ctrl+alt+1",
+        "mac": "cmd+alt+1",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading2",
+        "key": "ctrl+alt+2",
+        "mac": "cmd+alt+2",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading3",
+        "key": "ctrl+alt+3",
+        "mac": "cmd+alt+3",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading4",
+        "key": "ctrl+alt+4",
+        "mac": "cmd+alt+4",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading5",
+        "key": "ctrl+alt+5",
+        "mac": "cmd+alt+5",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.heading6",
+        "key": "ctrl+alt+6",
+        "mac": "cmd+alt+6",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.orderedList",
+        "key": "ctrl+shift+7",
+        "mac": "cmd+shift+7",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.bulletList",
+        "key": "ctrl+shift+8",
+        "mac": "cmd+shift+8",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.quote",
+        "key": "ctrl+shift+9",
+        "mac": "cmd+shift+9",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      },
+      {
+        "command": "jfm.text.table",
+        "key": "ctrl+shift+i",
+        "mac": "cmd+shift+i",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
       }
     ]
   },

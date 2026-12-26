@@ -23,11 +23,67 @@ export async function run(): Promise<void> {
     await config.update("path", process.env.JFM_TEST_JIRAIYA, vscode.ConfigurationTarget.Global);
   }
   await validates();
+  await textInput();
   await previews();
   await withOldJiraiya();
   await wysiwyg(canSplice());
   if (canEdit()) await edits();
   else console.log("SKIPPED: editing, which this jiraiya cannot do. Set JFM_TEST_JIRAIYA.");
+}
+
+/** The text editor's `/` menu, `//` and commands, and the setting that stops them. */
+async function textInput(): Promise<void> {
+  const header = "---\ntype: jira\nkey: A-1\n---\n";
+  const document = await vscode.workspace.openTextDocument({ language: "markdown", content: header + "\n" });
+  const editor = await vscode.window.showTextDocument(document);
+  const config = vscode.workspace.getConfiguration("jfm");
+  const end = () => document.positionAt(document.getText().length);
+  const reset = async (line: string) => {
+    await editor.edit((e) => e.replace(new vscode.Range(4, 0, document.lineCount, 0), line));
+    editor.selection = new vscode.Selection(end(), end());
+  };
+  const offered = async () => {
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+      "vscode.executeCompletionItemProvider", document.uri, end());
+    return list.items.filter((i) => i.label === "Info panel").length;
+  };
+  const after = () => document.getText().slice(header.length);
+  // As typing does: the window may not have the focus that `type` needs.
+  const slash = () => editor.edit((e) => e.insert(end(), "/"));
+  const settle = () => new Promise((done) => setTimeout(done, 300));
+  try {
+    await reset("/pan");
+    assert.equal(await offered(), 1);
+    await reset("and/or");
+    assert.equal(await offered(), 0);
+
+    await reset("due /");
+    await slash();
+    await settle();
+    assert.match(after(), /^due :date\[\d{4}-\d\d-\d\d\]$/);
+    await vscode.commands.executeCommand("undo");
+    await settle();
+    // Only if the window has the focus does VS Code undo.
+    if (vscode.window.state.focused) assert.equal(after(), "due //");
+
+    await reset("word");
+    editor.selection = new vscode.Selection(4, 0, 4, 4);
+    await vscode.commands.executeCommand("jfm.text.bold");
+    assert.equal(after(), "**word**");
+    await vscode.commands.executeCommand("jfm.text.heading2");
+    assert.equal(after(), "## **word**");
+
+    await config.update("textEditorInput", false, vscode.ConfigurationTarget.Global);
+    await reset("/pan");
+    assert.equal(await offered(), 0);
+    await reset("due /");
+    await slash();
+    await settle();
+    assert.equal(after(), "due //");
+  } finally {
+    await config.update("textEditorInput", undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  }
 }
 
 const jiraiya = () => vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");

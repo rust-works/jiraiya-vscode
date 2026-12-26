@@ -145,12 +145,28 @@ It follows text that reads the same on both sides. Within a macro, a mention or
 a status it goes to the start of the block, and it waits while there is typing
 that is not yet in the file.
 
+## In the text editor
+
+In a file with JFM frontmatter, type `/` at the start of a line or after a space
+for a menu that inserts headings, lists, tasks, decisions, tables, panels,
+expands, columns, code, quotes, dividers, dates and statuses. Tab moves through
+what there is to fill in. `//` becomes today's date, and Undo gives the slashes
+back.
+
+Cmd+B, I, U, Cmd+Shift+S and M format the selection, Cmd+Alt+0 to 6 set the
+heading level, Cmd+Shift+7, 8 and 9 make a numbered list, bulleted list or
+quote, and Cmd+Shift+I inserts a table (Ctrl for Cmd outside macOS). In these
+files they take the place of VS Code's own uses of the same keys.
+
+Turn all of this off with `jfm.textEditorInput`.
+
 ## Settings
 
 | Setting        | Default    | Meaning                                                                    |
 |----------------|------------|----------------------------------------------------------------------------|
 | `jfm.path`     | `jiraiya`  | The executable. User settings only, so a workspace cannot change it.        |
 | `jfm.validate` | `jfmFiles` | `jfmFiles` (files with JFM frontmatter), `allMarkdown`, or `off`.           |
+| `jfm.textEditorInput` | `true` | The `/` menu, `//` and shortcuts in the [text editor](#in-the-text-editor). |
 
 **JFM: Validate This File** checks any Markdown file on demand.
 
