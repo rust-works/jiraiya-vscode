@@ -22,6 +22,8 @@ A bare address is a card: https://example.com/page.
 Nothing leaves your computer.
 :::
 
+![A remote test image](https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png){width=40}
+
 ## Panels
 
 :::panel{type=note}
