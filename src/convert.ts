@@ -65,8 +65,15 @@ export function runFromAdf(command: string, json: string, signal: AbortSignal): 
 
 /** Whether this jiraiya has `convert splice`, without which nothing can be saved. */
 export async function canSplice(command: string, signal: AbortSignal): Promise<boolean> {
-  return (await run(command, ["convert", "splice", "--help"], "", signal)).exitCode === 0;
+  if (splicers.has(command)) return true;
+  const can = (await run(command, ["convert", "splice", "--help"], "", signal)).exitCode === 0;
+  // Only a yes is kept, so that an upgrade is seen without a restart.
+  if (can) splicers.add(command);
+  return can;
 }
+
+/** The commands that are known to have `convert splice`. */
+const splicers = new Set<string>();
 
 /** Whether a failed run shows that this jiraiya has no `--source-map`. */
 export function lacksSourceMap({ exitCode, stderr }: Run): boolean {
