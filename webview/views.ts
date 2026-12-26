@@ -1,5 +1,6 @@
 // How nodes look. adf-schema's own `toDOM` stays in place for copy and paste.
-// Nothing here loads anything: images and cards are only labelled.
+// The only things loaded are the images the extension allows: cards are only
+// labelled.
 import type { Node as PMNode } from "@atlaskit/editor-prosemirror/model";
 import type { EditorView } from "@atlaskit/editor-prosemirror/view";
 import type { Mark } from "@atlaskit/editor-prosemirror/model";
@@ -186,6 +187,32 @@ const task: Factory = (node, view, getPos) => {
   };
 };
 
+/** As the preview lays it out: a width is a percentage unless it can't be. */
+function mediaSingle(node: PMNode): View {
+  const { layout, width, widthType } = node.attrs;
+  const dom = element("figure", `media media-${layout}`);
+  if (width) {
+    dom.classList.add("sized");
+    dom.style.width = `${width}${widthType === "pixel" || width > 100 ? "px" : "%"}`;
+  }
+  return { dom, contentDOM: dom };
+}
+
+/** An image, or a box saying why there is none. */
+function image(tag: "div" | "span", src: string, alt: string): View {
+  const dom = element(tag, "locked");
+  dom.contentEditable = "false";
+  const img = element("img", tag === "span" ? "inline-image" : undefined);
+  img.src = src;
+  img.alt = alt;
+  img.addEventListener("error", () => {
+    dom.className = `locked ${tag === "span" ? "file-inline" : "file"}`;
+    dom.textContent = `Image not found: ${alt || "no description"}`;
+  });
+  dom.append(img);
+  return { dom };
+}
+
 const views: Record<string, Factory | ((node: PMNode) => View)> = {
   paragraph: box("p"),
   heading: (n: PMNode) => box(`h${Number(n.attrs.level) || 1}` as "h1")(n),
@@ -218,7 +245,7 @@ const views: Record<string, Factory | ((node: PMNode) => View)> = {
   inlineCard: card,
   blockCard: card,
   embedCard: card,
-  mediaSingle: box("figure", "media"),
+  mediaSingle,
   mediaGroup: box("div", "media-group"),
   caption: box("figcaption"),
   media: atom("div", fixed("file"), (n) => `${n.attrs.type}: ${n.attrs.alt || n.attrs.url || n.attrs.id}`),
@@ -227,7 +254,25 @@ const views: Record<string, Factory | ((node: PMNode) => View)> = {
   opaqueInline: atom("span", fixed("placeholder-inline"), (n) => `locked ${n.attrs.json.type}`),
 };
 
-export const nodeViews = views as unknown as Record<string, NodeViewConstructor>;
+/** The views, with the address of each image that may be loaded. */
+export function nodeViews(images: Record<string, string>): Record<string, NodeViewConstructor> {
+  const source = (url: unknown) =>
+    typeof url === "string" && Object.prototype.hasOwnProperty.call(images, url) ? images[url] : undefined;
+  return {
+    ...views,
+    media: (node: PMNode) => {
+      const src = source(node.attrs.url);
+      return src ? image("div", src, String(node.attrs.alt ?? "")) : (views.media as (n: PMNode) => View)(node);
+    },
+    inlineExtension: (node: PMNode) => {
+      const src =
+        node.attrs.extensionKey === "inline-external-image" ? source(node.attrs.parameters?.src) : undefined;
+      return src
+        ? image("span", src, String(node.attrs.parameters?.alt ?? ""))
+        : (views.inlineExtension as (n: PMNode) => View)(node);
+    },
+  } as unknown as Record<string, NodeViewConstructor>;
+}
 
 const coloured = (property: "--fg" | "--bg", className: string) => (mark: Mark) => {
   const dom = element("span", className);

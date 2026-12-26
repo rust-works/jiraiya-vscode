@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { runFromAdf, runTextMap } from "../convert";
+import { imageOptions, imageRoot, imageSources } from "../images";
 import { changedRange } from "../edit";
 import type { AdfNode } from "../render";
 import { pageTitle } from "../title";
@@ -72,7 +73,8 @@ class Editor {
     const { webview } = panel;
     const scripts = vscode.Uri.joinPath(extensionUri, "out", "webview");
     const media = vscode.Uri.joinPath(extensionUri, "media");
-    webview.options = { enableScripts: true, localResourceRoots: [scripts, media] };
+    const root = imageRoot(document.uri);
+    webview.options = { enableScripts: true, localResourceRoots: [scripts, media, ...(root ? [root] : [])] };
 
     const same = (d: vscode.TextDocument) => d.uri.toString() === document.uri.toString();
     const subscriptions = [
@@ -94,7 +96,7 @@ class Editor {
         if (same(e.document)) e.waitUntil(this.flush());
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration("jfm.path")) this.reload();
+        if (e.affectsConfiguration("jfm.path") || e.affectsConfiguration("jfm.images")) this.reload();
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => this.reload()),
     ];
@@ -251,7 +253,9 @@ class Editor {
     this.current = { version, text, reading };
     // A draft from before this text is not to be written over it.
     this.lineage = new Set([version]);
-    this.post({ type: "doc", revision: version, adf: reading.adf, readOnly: reading.readOnly, ...pageTitle(text) });
+    const { webview } = this.panel;
+    const images = imageSources(reading.adf, imageOptions(this.document.uri, webview, imageRoot(this.document.uri)));
+    this.post({ type: "doc", revision: version, adf: reading.adf, readOnly: reading.readOnly, images, ...pageTitle(text) });
     // After a change made in the text editor, its cursor still leads.
     const editor = vscode.window.activeTextEditor;
     if (!this.panel.active && editor?.document === this.document) this.follow(editor);
@@ -383,6 +387,7 @@ function shell(webview: vscode.Webview, scripts: vscode.Uri, media: vscode.Uri):
   // ProseMirror adds one style sheet of its own and sets style attributes.
   const csp = [
     "default-src 'none'",
+    `img-src ${webview.cspSource} https:`,
     `style-src ${webview.cspSource} 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     `script-src 'nonce-${nonce}'`,

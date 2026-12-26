@@ -1,3 +1,4 @@
+import { imageOptions, imageRoot } from "./images";
 import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import * as vscode from "vscode";
@@ -62,7 +63,7 @@ export class Previews {
       }),
       vscode.workspace.onDidCloseTextDocument((d) => find(d)?.documentClosed()),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration("jfm.path")) this.open.forEach((p) => p.refresh());
+        if (e.affectsConfiguration("jfm.path") || e.affectsConfiguration("jfm.images")) this.open.forEach((p) => p.refresh());
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => this.open.forEach((p) => p.refresh())),
       { dispose: () => [...this.open.values()].forEach((p) => p.dispose()) },
@@ -86,9 +87,7 @@ class Preview {
 
   constructor(extensionUri: vscode.Uri, document: vscode.TextDocument, onClosed: () => void) {
     this.uri = document.uri;
-    this.root = document.isUntitled
-      ? undefined
-      : (vscode.workspace.getWorkspaceFolder(this.uri)?.uri ?? vscode.Uri.joinPath(this.uri, ".."));
+    this.root = imageRoot(this.uri);
     const media = vscode.Uri.joinPath(extensionUri, "media");
     this.panel = vscode.window.createWebviewPanel(
       "jfm.preview",
@@ -200,7 +199,7 @@ class Preview {
         }
         const html = renderAdf(adf, {
           ...pageTitle(text),
-          resolveImage: (path) => this.imageUri(path),
+          ...imageOptions(this.uri, this.panel.webview, this.root),
           editable,
         });
         next = { html, revision: rendered?.revision };
@@ -316,13 +315,6 @@ class Preview {
       change.text,
     );
     return (await vscode.workspace.applyEdit(edit)) ? undefined : "VS Code did not accept the change.";
-  }
-
-  private imageUri(path: string): string | undefined {
-    if (!this.root) return undefined;
-    const uri = vscode.Uri.joinPath(this.uri, "..", path);
-    const folder = this.root.path.endsWith("/") ? this.root.path : `${this.root.path}/`;
-    return uri.path.startsWith(folder) ? this.panel.webview.asWebviewUri(uri).toString() : undefined;
   }
 }
 

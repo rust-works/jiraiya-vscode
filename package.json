@@ -278,6 +278,24 @@
           "default": true,
           "scope": "resource",
           "markdownDescription": "In the text editor of a JFM file, offer a menu on `/`, turn `//` into today's date, and take the formatting shortcuts."
+        },
+        "jfm.images": {
+          "type": "string",
+          "enum": [
+            "all",
+            "local",
+            "remote",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Local files and `https:` addresses",
+            "Only files in the workspace folder, or beside the document",
+            "Only `https:` addresses",
+            "No images: each is labelled"
+          ],
+          "default": "all",
+          "scope": "resource",
+          "description": "Which images the preview and the WYSIWYG editor load."
         }
       }
     },

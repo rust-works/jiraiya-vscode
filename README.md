@@ -41,8 +41,9 @@ Markdown editor. [examples/page.md](examples/page.md) shows most of what it can
 draw. When the text cannot be converted, the last good page stays, with the
 error above it.
 
-The preview contacts nothing except the `https:` address of an external image.
-Some things are therefore only labelled:
+The preview and the WYSIWYG editor contact nothing except the `https:` address
+of an external image, and not even that with `jfm.images` set to `local` or
+`none`. Some things are therefore only labelled:
 
 - Attachments show their name, and cards their address.
 - Macros show their name and parameters. Only the table of contents is built, up to five on a page.
@@ -166,6 +167,7 @@ Turn all of this off with `jfm.textEditorInput`.
 |----------------|------------|----------------------------------------------------------------------------|
 | `jfm.path`     | `jiraiya`  | The executable. User settings only, so a workspace cannot change it.        |
 | `jfm.validate` | `jfmFiles` | `jfmFiles` (files with JFM frontmatter), `allMarkdown`, or `off`.           |
+| `jfm.images` | `all` | Which images show: `all`, `local`, `remote` (`https:`) or `none`. |
 | `jfm.textEditorInput` | `true` | The `/` menu, `//` and shortcuts in the [text editor](#in-the-text-editor). |
 
 **JFM: Validate This File** checks any Markdown file on demand.

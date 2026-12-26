@@ -86,3 +86,7 @@ table.numbered tr:not(:has(> th:only-of-type ~ th, > th:first-child))::before {
 #slash-menu > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px; cursor: pointer; }
 #slash-menu > div[aria-selected="true"] { background: var(--info); }
 #slash-menu small { color: var(--subtle); white-space: nowrap; }
+
+/* A linked or selected image is still only as wide as its figure. */
+.media .locked img { max-width: 100%; height: auto; vertical-align: top; }
+.media.sized .locked img { width: 100%; }

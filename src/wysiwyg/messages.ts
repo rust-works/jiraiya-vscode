@@ -18,7 +18,7 @@ export type FromPage =
   | ({ type: "cursor"; revision: number } & Place);
 
 export type ToPage =
-  | { type: "doc"; revision: number; adf: AdfNode; readOnly?: string; title?: string; subtitle?: string }
+  | { type: "doc"; revision: number; adf: AdfNode; readOnly?: string; title?: string; subtitle?: string; images?: Record<string, string> }
   /** The text cannot be shown. */
   | { type: "failed"; reason: string }
   /** The answers to the `edit` numbered `seq`. */

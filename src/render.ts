@@ -2,7 +2,7 @@
 //
 // It has no dependency on VS Code, so it can be tested on its own. The document
 // is untrusted: every string goes through `esc`, every address through
-// `linkHref` or `imageSrc`, and every value in a style through `color` or `num`.
+// `linkHref` or `imageSource`, and every value in a style through `color` or `num`.
 import { editTargets } from "./edit";
 import { emojiCharacter } from "./emoji";
 import { Token, tokens } from "./highlight";
@@ -20,6 +20,8 @@ export interface RenderOptions {
   title?: string;
   /** A small line above the title, such as an issue key. */
   subtitle?: string;
+  /** Set to false to label `https:` images instead of loading them. */
+  remoteImages?: boolean;
   /** Turns the relative path of a local image into an address, if it may load. */
   resolveImage?: (path: string) => string | undefined;
   /** Marks the parts that the preview lets the reader change. */
@@ -113,11 +115,12 @@ export function localImagePath(value: string): string | undefined {
   return path;
 }
 
-function imageSrc(value: string, cx: Context): string | undefined {
+/** Where to load the image that a document names, if it may be loaded. */
+export function imageSource(value: string, options: RenderOptions): string | undefined {
   const remote = absoluteUrl(value, ["https:"]);
-  if (remote) return remote;
+  if (remote) return options.remoteImages === false ? undefined : remote;
   const path = localImagePath(value);
-  return path === undefined ? undefined : cx.options.resolveImage?.(path);
+  return path === undefined ? undefined : options.resolveImage?.(path);
 }
 
 // ---- Headings and anchors ----
@@ -391,7 +394,7 @@ function sizeAttrs(attrs: Attrs): string {
 function media(node: AdfNode, cx: Context, outer?: Attrs): string {
   const attrs = node.attrs ?? {};
   const width = num(attrs.width, 1, 10_000);
-  const src = imageSrc(str(attrs, "url"), cx);
+  const src = imageSource(str(attrs, "url"), cx.options);
   let html: string;
   if (src) {
     html = `<img src="${esc(src)}" alt="${esc(str(attrs, "alt"))}"${sizeAttrs(attrs)}${styleAttr(borderStyle(node))}>`;
@@ -410,7 +413,7 @@ function media(node: AdfNode, cx: Context, outer?: Attrs): string {
 }
 
 function inlineImage(url: string, alt: string, sizes: Attrs, style: string, cx: Context): string {
-  const src = imageSrc(url, cx);
+  const src = imageSource(url, cx.options);
   if (!src) return inlinePlaceholder(alt || url || "Image not shown", url);
   return `<img class="inline-image" src="${esc(src)}" alt="${esc(alt)}"${sizeAttrs(sizes)}${styleAttr(style)}>`;
 }

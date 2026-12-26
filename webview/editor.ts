@@ -31,6 +31,8 @@ const vscode = acquireVsCodeApi();
 const byId = (id: string) => document.getElementById(id)!;
 
 let view: EditorView | undefined;
+/** Where each image the page may load is. */
+let images: Record<string, string> = {};
 let timer: ReturnType<typeof setTimeout> | undefined;
 let cursorTimer: ReturnType<typeof setTimeout> | undefined;
 /** The last copy made here, and its HTML, to know it when it is pasted. */
@@ -160,7 +162,7 @@ function create(doc: PMNode): EditorView {
   const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
   const created: EditorView = new EditorView(byId("content"), {
     state: EditorState.create({ doc, plugins: plugins() }),
-    nodeViews,
+    nodeViews: nodeViews(images),
     markViews,
     // So that ProseMirror's own style sheet passes the content security policy.
     ...({ styleNonce: nonce } as object),
@@ -232,6 +234,11 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
       }
       clearTimeout(timer);
       undoneHere = false;
+      // Made anew, so that images come and go with the setting.
+      if (JSON.stringify(images) !== JSON.stringify(data.images ?? {})) {
+        images = data.images ?? {};
+        view?.setProps({ nodeViews: nodeViews(images) });
+      }
       replace(data.adf);
       sync.loaded(data.revision, data.readOnly !== undefined);
       refresh();
