@@ -81,6 +81,34 @@ table rows and columns. Macros, images, cards, mentions, statuses, dates and
 emoji are shown but cannot be changed here, though they can be deleted or moved
 with the text around them. So are nodes the editor does not know.
 
+### From the keyboard
+
+As in Confluence, Markdown is formatted as you type it, and Backspace straight
+afterwards takes that back:
+
+- At the start of a line, then Space: `#` to `######`, `*`, `-`, `1.`, `>`,
+  `[]` (task), `<>` (decision), ```` ``` ```` with an optional language, `---`.
+- Around words: `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``,
+  `[text](https://…)`.
+- `:tada:` for an emoji, and `//` for today's date.
+
+Type `/` for a menu that inserts headings, lists, tasks, decisions, tables,
+panels, expands, columns, code, quotes, dividers, dates and statuses. Keep
+typing to narrow it, and use the arrows, Enter and Escape. Some take what
+follows: `/status green Done`, `/date 2027-01-31`, `/expand Details`,
+`/code rust`.
+
+| Keys (Ctrl for Cmd outside macOS) | Does |
+|-----------------------------------|------|
+| Cmd+Alt+0 to 6                    | Paragraph or heading |
+| Cmd+Shift+7, 8, 9                 | Numbered list, bulleted list, quote |
+| Cmd+B, I, U                       | Bold, italic, underline |
+| Cmd+Shift+S, M                    | Strikethrough, code |
+| Cmd+Shift+I                       | Table |
+| Cmd+Alt+arrows                    | Add a table row or column |
+| Tab, Shift+Tab                    | Next or previous cell, indent or outdent |
+| Cmd+Enter                         | New line below a table, panel or the like |
+
 The file stays the document. A moment after you stop typing, `convert splice`
 writes the change into it and leaves the rest byte for byte, frontmatter
 included. Nothing is saved for you. Undo, redo and save are VS Code's own, and
@@ -141,8 +169,9 @@ that is not yet in the file.
 - The preview does not colour code, and knows only common emoji by name. Others
   show as `:name:`.
 - The preview does not come back when VS Code restarts.
-- The WYSIWYG editor cannot add or change links, macros, images, mentions,
-  statuses, dates or panels. Use the text editor for those.
+- The WYSIWYG editor cannot add macros, images or mentions, or change a link,
+  status, date or panel once it is there: delete it and type a new one, or use
+  the text editor.
 - Pausing on an empty line in the WYSIWYG editor writes `::paragraph`, which is
   how JFM says an empty paragraph.
 - Quitting VS Code or reloading its window can drop what the WYSIWYG editor has

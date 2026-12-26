@@ -4,9 +4,9 @@
 // What has been typed and is not in the file is never replaced without asking.
 import { baseKeymap, chainCommands, exitCode, setBlockType } from "@atlaskit/editor-prosemirror/commands";
 import { history, redo, redoDepth, undo } from "@atlaskit/editor-prosemirror/history";
-import { keymap } from "@atlaskit/editor-prosemirror/keymap";
+import { keydownHandler, keymap } from "@atlaskit/editor-prosemirror/keymap";
 import type { Node as PMNode, Slice } from "@atlaskit/editor-prosemirror/model";
-import { EditorState, Selection } from "@atlaskit/editor-prosemirror/state";
+import { EditorState, Plugin, Selection } from "@atlaskit/editor-prosemirror/state";
 import { EditorView } from "@atlaskit/editor-prosemirror/view";
 import type { Command } from "prosemirror-state";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
@@ -19,6 +19,8 @@ import { Sync } from "../src/wysiwyg/sync";
 import { splitItem, toggleFormat } from "./commands";
 import { moveTo, placeOf, remoteCursor } from "./cursor";
 import { highlighting } from "./highlight";
+import { markdown, slashMenu } from "./typing";
+import { shortcuts } from "../src/wysiwyg/typing";
 import { markViews, nodeViews } from "./views";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
@@ -113,12 +115,32 @@ const commands: Record<string, Command> = {
   columnDelete: deleteColumn,
 };
 
+/**
+ * A keymap whose keys VS Code does not also get, which would, for one, show or
+ * hide its side bar on Cmd+B.
+ */
+function ours(bindings: Record<string, Command>): Plugin {
+  const handle = keydownHandler(bindings);
+  return new Plugin({
+    props: {
+      handleKeyDown(view, event) {
+        if (!handle(view as never, event)) return false;
+        event.stopPropagation();
+        return true;
+      },
+    },
+  });
+}
+
 // Only used while the page holds what the file does not: see `undoOrRedo`.
 const plugins = () => [
   history(),
   remoteCursor(),
   highlighting(),
-  keymap({
+  // Before the keys below, which its menu takes while it is open.
+  slashMenu(),
+  markdown(),
+  ours({
     "Mod-b": commands.bold,
     "Mod-i": commands.italic,
     "Mod-u": commands.underline,
@@ -126,6 +148,9 @@ const plugins = () => [
     Enter: chainCommands(splitItem, splitListItem(nodes.listItem)),
     Tab: chainCommands(goToNextCell(1), commands.indent),
     "Shift-Tab": chainCommands(goToNextCell(-1), commands.outdent),
+    "Mod-Shift-s": commands.strike,
+    "Mod-Shift-m": commands.code,
+    ...(shortcuts as unknown as Record<string, Command>),
   }),
   keymap(baseKeymap),
   tableEditing(),

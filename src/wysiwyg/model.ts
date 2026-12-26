@@ -121,8 +121,13 @@ export function load(adf: AdfNode): Loaded {
 function attrsOf(x: PMNode | Mark): Attrs {
   const before = origAttrs.get(x.attrs);
   if (before) return before.adf;
+  // The schema's empty `localId` and `style` stand for none, which JFM can only
+  // say by leaving them out. Tasks and decisions are read with an empty
+  // `localId`, and `convert splice` wants it there.
+  const item = /^(block)?(task|decision)(List|Item)$/.test(x.type.name);
+  const unset = (key: string, value: unknown) => value === "" && (key === "style" || (key === "localId" && !item) || (x.type.name === "emoji" && (key === "id" || key === "text")));
   const out = Object.fromEntries(
-    Object.entries(x.attrs).filter(([key, value]) => value !== null && !key.startsWith("__")),
+    Object.entries(x.attrs).filter(([key, value]) => value !== null && !key.startsWith("__") && !unset(key, value)),
   );
   return Object.keys(out).length > 0 ? out : undefined;
 }
