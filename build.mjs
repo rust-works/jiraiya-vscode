@@ -35,6 +35,17 @@ await build({
   platform: "node",
 });
 
+// The extension ships no node_modules, so what `tsc` wrote is replaced.
+await build({
+  ...common,
+  entryPoints: ["src/highlight.ts"],
+  outfile: "out/src/highlight.js",
+  format: "cjs",
+  platform: "node",
+  minify: true,
+  legalComments: "none",
+});
+
 const folders = new Set();
 for (const [input, { bytesInOutput }] of Object.entries(Object.values(page.metafile.outputs)[0].inputs)) {
   const found = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input);

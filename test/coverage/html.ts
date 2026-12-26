@@ -145,6 +145,11 @@ export function htmlOutline(nodes: Node[], depth = 0, marks: string[] = [], inCo
     if (/^(placeholder-label|placeholder-detail|icon|icon icon-name|row-number)$/.test(cls)) return [];
     if (cls === "toc") return [line(depth, "extension", [], "")];
     if (node.tagName === "summary") return [line(depth - 1, "title", [], textOf(node))];
+    // A line of code is one text, however many colours it has.
+    if (inCode && cls === "line") {
+      const text = textOf(node).trim();
+      return text ? [line(depth, "text", marks, text)] : [];
+    }
     if (inCode) return htmlOutline(node.childNodes, depth, marks, true);
     // The break that gives an empty paragraph its height.
     if (node.tagName === "br" && attr(node, "class") === "empty") return [];

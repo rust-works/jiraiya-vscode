@@ -18,6 +18,8 @@ body {
   --yellow-bg: #f5e989;  --yellow-fg: #533f04;
   --red-bg: #ffd5d2;     --red-fg: #5d1f1a;
   --purple-bg: #eed7fc;  --purple-fg: #48245d;
+  --code-keyword: #0052cc; --code-string: #216e4e;  --code-name: #803fa5;
+  --code-number: #206a83;  --code-attribute: #974f0c; --code-comment: #626f86;
 
   margin: 0;
   padding: 0;
@@ -46,6 +48,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
   --yellow-bg: #533f04;  --yellow-fg: #f5e989;
   --red-bg: #5d1f1a;     --red-fg: #ffd5d2;
   --purple-bg: #48245d;  --purple-fg: #eed7fc;
+  --code-keyword: #8fb8f6; --code-string: #7ee2b8;  --code-name: #d8a0f7;
+  --code-number: #9dd9ee;  --code-attribute: #fec57b; --code-comment: #8c9bab;
 }
 
 /* The class twice, to win over the dark colours above. */
@@ -205,6 +209,16 @@ code {
   color: var(--subtle);
   user-select: none;
 }
+
+/* Code colours, after Confluence's. */
+.hljs-keyword, .hljs-literal, .hljs-name, .hljs-selector-tag { color: var(--code-keyword); font-weight: 600; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--code-string); }
+.hljs-built_in, .hljs-title, .hljs-type, .hljs-selector-class, .hljs-selector-id { color: var(--code-name); }
+.hljs-number, .hljs-variable, .hljs-template-variable { color: var(--code-number); }
+.hljs-attr, .hljs-attribute, .hljs-meta, .hljs-property { color: var(--code-attribute); }
+.hljs-comment, .hljs-quote { color: var(--code-comment); font-style: italic; }
+.hljs-deletion { color: var(--error-icon); }
+.hljs-subst { color: var(--text); }
 
 /* Inline nodes */
 .status {

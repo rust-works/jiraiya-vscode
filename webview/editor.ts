@@ -18,6 +18,7 @@ import { load, save, schema } from "../src/wysiwyg/model";
 import { Sync } from "../src/wysiwyg/sync";
 import { splitItem, toggleFormat } from "./commands";
 import { moveTo, placeOf, remoteCursor } from "./cursor";
+import { highlighting } from "./highlight";
 import { markViews, nodeViews } from "./views";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
@@ -116,6 +117,7 @@ const commands: Record<string, Command> = {
 const plugins = () => [
   history(),
   remoteCursor(),
+  highlighting(),
   keymap({
     "Mod-b": commands.bold,
     "Mod-i": commands.italic,

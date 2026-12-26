@@ -5,6 +5,7 @@
 // `linkHref` or `imageSrc`, and every value in a style through `color` or `num`.
 import { editTargets } from "./edit";
 import { emojiCharacter } from "./emoji";
+import { Token, tokens } from "./highlight";
 
 export interface AdfNode {
   type: string;
@@ -577,14 +578,43 @@ function taskItem(node: AdfNode, cx: Context): string {
   );
 }
 
+/** Each line of `code` in a span of its own, with its tokens inside. */
+function codeLines(code: string, found: Token[]): string {
+  let html = "";
+  let at = 0;
+  let next = 0;
+  // Split with the line ends kept, so that offsets stay true.
+  const parts = code.split(/(\r\n|\r|\n)/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const end = at + parts[i].length;
+    let line = "";
+    let done = at;
+    while (next < found.length && found[next].from < end) {
+      const { from, to, cls } = found[next];
+      const start = Math.max(from, at);
+      const stop = Math.min(to, end);
+      if (stop > start) {
+        line += `${esc(code.slice(done, start))}<span class="${esc(cls)}">${esc(code.slice(start, stop))}</span>`;
+        done = stop;
+      }
+      // A token that goes on is finished on a later line.
+      if (to > end) break;
+      next++;
+    }
+    html += `<span class="line">${line}${esc(code.slice(done, end))}\n</span>`;
+    at = end + (parts[i + 1]?.length ?? 0);
+  }
+  return html;
+}
+
 function codeBlock(node: AdfNode, mode: { cls: string; style: string }): string {
   const attrs = node.attrs ?? {};
-  const lines = (node.content ?? []).map((c) => c.text ?? "").join("").split(/\r\n|\r|\n/);
+  const code = (node.content ?? []).map((c) => c.text ?? "").join("");
   const language = str(attrs, "language");
   return (
     `<pre${classAttr("code", attrs.hideLineNumbers === true ? "" : "numbered", attrs.wrap === true ? "wrap" : "", mode.cls)}` +
     `${styleAttr(mode.style)}${language ? ` title="${esc(shorten(language, 60))}"` : ""}>` +
-    `<code>${lines.map((l) => `<span class="line">${esc(l)}\n</span>`).join("")}</code></pre>`
+    `<code>${codeLines(code, tokens(code, language))}</code></pre>`
   );
 }
 
