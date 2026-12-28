@@ -60,16 +60,43 @@ function mark(node: Node): string {
   return text.endsWith("\n") ? text : `${text}\n`;
 }
 
-export function writeStore(root: string, jiraiya: string): void {
-  const folder = join(root, "example.atlassian.net", "4242");
+/** What writes facts on page `id` into the store at `root`. */
+function writer(root: string, id: string): (fact: Json) => void {
+  const folder = join(root, "example.atlassian.net", id);
   for (const f of ["facts", "texts"]) mkdirSync(join(folder, f), { recursive: true, mode: 0o700 });
-  const put = (fact: Json) => {
+  return (fact) => {
     const bytes = JSON.stringify(sorted({ format: 1, ...fact }));
     const name = createHash("sha256").update(bytes).digest("hex");
     writeFileSync(join(folder, fact.kind === "page_text" ? "texts" : "facts", `${name}.json`), bytes, { mode: 0o600 });
   };
+}
+
+const said = (text: string) => ({ type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+
+/** Open comments on each of `quotes`, made on `text` as page `id`. */
+export function writeComments(root: string, jiraiya: string, id: string, text: string, quotes: string[]): void {
+  const put = writer(root, id);
+  const run = spawnSync(jiraiya, ["convert", "to-adf"], { input: text, encoding: "utf8", maxBuffer: 1e9 });
+  const adf = JSON.parse(run.stdout) as Node;
+  const all = mark(adf);
+  const when = "2026-01-02T03:00:00.000Z";
+  put({ kind: "page", content_type: "page" });
+  put({ kind: "page_version", number: 3, created_at: when, author_id: "a1", message: "", minor_edit: false });
+  put({ kind: "page_text", version: 3, is_final: false, adf });
+  quotes.forEach((quote, n) => {
+    const comment_id = String(1000 + n);
+    const start = all.indexOf(quote);
+    const end = start + quote.length;
+    const anchor = { marker_ref: `m-${n}`, quote, before: all.slice(Math.max(0, start - 80), start), after: all.slice(end, end + 80), text_version: 3 };
+    put({ kind: "comment", comment_id, comment_kind: "inline", author_id: "a1", created_at: when, page_version: 3, original_selection: quote, anchor });
+    put({ kind: "comment_version", comment_id, number: 1, author_id: "a1", created_at: when, body_adf: said(`On ${quote}`) });
+    put({ kind: "resolution", comment_id, status: "open", observed_at: when });
+  });
+}
+
+export function writeStore(root: string, jiraiya: string): void {
+  const put = writer(root, "4242");
   const at = (minute: number) => `2026-01-02T03:${String(minute).padStart(2, "0")}:00.000Z`;
-  const body = (text: string) => ({ type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const adf = JSON.parse(spawnSync(jiraiya, ["convert", "to-adf"], { input: PAGE, encoding: "utf8" }).stdout) as Node;
 
   const text = mark(adf);
@@ -80,7 +107,7 @@ export function writeStore(root: string, jiraiya: string): void {
 
   const comment = (id: string, minute: number, text: string, more: Json = {}, status = "open") => {
     put({ kind: "comment", comment_id: id, comment_kind: "footer", author_id: "a1", created_at: at(minute), page_version: 3, ...more });
-    put({ kind: "comment_version", comment_id: id, number: 1, author_id: "a1", created_at: at(minute), body_adf: body(text) });
+    put({ kind: "comment_version", comment_id: id, number: 1, author_id: "a1", created_at: at(minute), body_adf: said(text) });
     if (!more.parent_id) put({ kind: "resolution", comment_id: id, status, observed_at: at(50) });
   };
   const on = (quote: string): Json => {

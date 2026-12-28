@@ -18,7 +18,8 @@ async function main(): Promise<void> {
   const port = await freePort();
   await runTests({
     extensionDevelopmentPath: root,
-    extensionTestsPath: resolve(__dirname, "suite"),
+    // `large` times large pages; without a name, all the tests run.
+    extensionTestsPath: resolve(__dirname, process.argv[2] ?? "suite"),
     extensionTestsEnv: {
       JFM_TEST_PORT: String(port),
       JIRAIYA_LOG_DISABLE: "1",

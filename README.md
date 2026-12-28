@@ -240,6 +240,7 @@ Turn all of this off with `jfm.textEditorInput`.
 ```bash
 npm test                  # message parsing, grammar and rendering
 npm run test:integration  # in a real VS Code, with the installed jiraiya
+npm run test:large        # times both views on pages of up to 1.1 MB
 ```
 
 The unit and integration tests of editing are skipped unless the jiraiya in use can do it.
