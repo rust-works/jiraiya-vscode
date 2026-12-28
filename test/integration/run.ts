@@ -19,7 +19,12 @@ async function main(): Promise<void> {
   await runTests({
     extensionDevelopmentPath: root,
     extensionTestsPath: resolve(__dirname, "suite"),
-    extensionTestsEnv: { JFM_TEST_PORT: String(port), JIRAIYA_LOG_DISABLE: "1" },
+    extensionTestsEnv: {
+      JFM_TEST_PORT: String(port),
+      JIRAIYA_LOG_DISABLE: "1",
+      // Never the user's own comments.
+      JIRAIYA_STORE_DIR: mkdtempSync(join(tmpdir(), "jfm-store-")),
+    },
     // A short path: VS Code's IPC socket lives under the user data directory.
     launchArgs: [
       "--disable-extensions",

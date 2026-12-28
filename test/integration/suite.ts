@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { comments } from "./comments";
 import { wysiwyg } from "./wysiwyg";
 import { inPreview } from "./webview";
 
@@ -24,6 +25,7 @@ export async function run(): Promise<void> {
   }
   await validates();
   await textInput();
+  await comments(jiraiya());
   await previews();
   await withOldJiraiya();
   await wysiwyg(canSplice());

@@ -1,0 +1,324 @@
+// The comments of a Confluence page beside its text: as threads on the lines
+// they are about, and in a list that also has those with no place in it.
+// They come from jiraiya's own copy. Only "Sync Comments" asks Confluence.
+import { homedir } from "node:os";
+import { dirname } from "node:path";
+import * as vscode from "vscode";
+import { runStored, runSync, runUsers } from "../convert";
+import { LatestRunner } from "../latest";
+import * as model from "./model";
+
+const DEBOUNCE_MS = 400;
+const NAMES = "jfm.names";
+
+const jiraiya = () => vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");
+
+/** jiraiya's own words for a failure. */
+const reason = (stderr: string, exitCode: number) =>
+  stderr.trim().replace(/^Error: /, "") || `jiraiya exited with status ${exitCode}`;
+
+/** One open document. */
+class Page {
+  stored: model.Stored | undefined;
+  problem: string | undefined;
+  readonly threads = new Map<string, { thread: vscode.CommentThread; as: string }>();
+  /** Those with no place that were opened from the list. */
+  readonly opened = new Set<string>();
+  readonly abort = new AbortController();
+  readonly runner: LatestRunner;
+
+  constructor(readonly document: vscode.TextDocument, read: (page: Page) => Promise<void>) {
+    this.runner = new LatestRunner(() => read(this));
+  }
+
+  dispose(): void {
+    this.runner.dispose();
+    this.abort.abort();
+    this.threads.forEach(({ thread }) => thread.dispose());
+  }
+}
+
+type Item = { group: model.Group } | { thread: model.StoredThread; comment: model.StoredComment };
+
+export class Comments implements vscode.TreeDataProvider<Item> {
+  private readonly controller = vscode.comments.createCommentController("jfm.comments", "Confluence comments");
+  private readonly pages = new Map<string, Page>();
+  private readonly changed = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.changed.event;
+  private readonly tree: vscode.TreeView<Item>;
+  private current: vscode.Uri | undefined;
+  private syncing = false;
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.tree = vscode.window.createTreeView("jfm.comments", { treeDataProvider: this, showCollapseAll: true });
+    context.subscriptions.push(
+      this.controller,
+      this.tree,
+      this.changed,
+      vscode.workspace.onDidOpenTextDocument((d) => this.track(d)),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (e.contentChanges.length) this.track(e.document, DEBOUNCE_MS);
+      }),
+      vscode.workspace.onDidCloseTextDocument((d) => this.drop(d.uri)),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("jfm.path")) this.refresh();
+      }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => this.refresh()),
+      // The copy may have been changed from a terminal meanwhile.
+      vscode.window.onDidChangeWindowState((s) => {
+        if (s.focused) this.refresh();
+      }),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.follow()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.follow()),
+      vscode.commands.registerCommand("jfm.comments.sync", () => this.sync()),
+      vscode.commands.registerCommand("jfm.comments.show", (id: unknown) => this.show(String(id))),
+      { dispose: () => this.pages.forEach((p) => p.dispose()) },
+    );
+    vscode.workspace.textDocuments.forEach((d) => this.track(d));
+    this.follow();
+  }
+
+  /** The threads shown on `uri`, for tests. */
+  threadsOn(uri: vscode.Uri): vscode.CommentThread[] {
+    return [...(this.pages.get(uri.toString())?.threads.values() ?? [])].map((t) => t.thread);
+  }
+
+  // ---- Which document ----
+
+  private track(document: vscode.TextDocument, delay = 0): void {
+    if (document.languageId !== "markdown" || !["file", "untitled", "vscode-remote"].includes(document.uri.scheme)) return;
+    const key = document.uri.toString();
+    let page = this.pages.get(key);
+    if (!model.namesPage(document.getText())) {
+      if (page) this.drop(document.uri);
+      return;
+    }
+    if (!page) {
+      page = new Page(document, (p) => this.read(p));
+      this.pages.set(key, page);
+      this.redraw();
+    }
+    page.runner.request(delay);
+  }
+
+  private drop(uri: vscode.Uri): void {
+    this.pages.get(uri.toString())?.dispose();
+    if (this.pages.delete(uri.toString())) this.redraw();
+  }
+
+  private refresh(): void {
+    this.pages.forEach((p) => p.runner.request());
+  }
+
+  /** The list is of the file in front, in whichever editor it is. */
+  private follow(): void {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    // Another kind of tab, such as the preview, leaves it as it is.
+    if (!(input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom)) return;
+    if (input.uri.toString() === this.current?.toString()) return;
+    this.current = input.uri;
+    this.redraw();
+  }
+
+  private get page(): Page | undefined {
+    return this.current && this.pages.get(this.current.toString());
+  }
+
+  // ---- Reading the copy ----
+
+  /** Where jiraiya finds the repository's settings, once the user trusts what is in it. */
+  private folder(uri: vscode.Uri): string | undefined {
+    return vscode.workspace.isTrusted && uri.scheme === "file" ? dirname(uri.fsPath) : undefined;
+  }
+
+  private async read(page: Page): Promise<void> {
+    const { document, abort } = page;
+    const version = document.version;
+    const text = document.getText();
+    try {
+      const run = await runStored(jiraiya(), text, this.folder(document.uri), abort.signal);
+      if (run.exitCode === 0) {
+        page.stored = model.parseStored(run.stdout);
+        page.problem = undefined;
+      } else {
+        const old = /unrecognized subcommand|unexpected argument/.test(run.stderr);
+        page.problem = old ? "Comments need a newer jiraiya, one that has `confluence sync`." : reason(run.stderr, run.exitCode);
+        page.stored = undefined;
+      }
+    } catch (error) {
+      page.problem = `jiraiya could not read the comments: ${(error as Error).message}`;
+      page.stored = undefined;
+    }
+    // A change since then has asked for another run, whose lines will be right.
+    if (abort.signal.aborted || document.version !== version) return;
+    this.draw(page);
+    this.redraw();
+  }
+
+  // ---- Threads in the text ----
+
+  private draw(page: Page): void {
+    const { document } = page;
+    const lines = Array.from({ length: document.lineCount }, (_, i) => document.lineAt(i).text);
+    const wanted = new Set<string>();
+    for (const stored of page.stored?.threads ?? []) {
+      const position = model.groupOf(stored) === "text" ? stored.placement?.position : undefined;
+      if (!position && !page.opened.has(stored.id)) continue;
+      wanted.add(stored.id);
+      // One with no place goes on the first line, which is not page text, and says so.
+      const span = position ? model.spanOf(position, lines) : { startLine: 0, startCharacter: 0, endLine: 0, endCharacter: 0 };
+      const comments = [stored, ...stored.replies];
+      const names = comments.map((c) => this.name(c));
+      const as = JSON.stringify([stored, names]);
+      const range = new vscode.Range(span.startLine, span.startCharacter, span.endLine, span.endCharacter);
+      const shown = page.threads.get(stored.id);
+      // Set only when it differs, so that a thread being read is not disturbed by typing.
+      if (shown?.as === as) {
+        if (!shown.thread.range?.isEqual(range)) shown.thread.range = range;
+        continue;
+      }
+      const thread = shown?.thread ?? this.controller.createCommentThread(document.uri, range, []);
+      thread.range = range;
+      thread.canReply = false;
+      thread.label = model.describePlace(stored);
+      thread.state = model.isResolved(stored) ? vscode.CommentThreadState.Resolved : vscode.CommentThreadState.Unresolved;
+      thread.comments = comments.map((c, i) => this.comment(c, names[i]));
+      page.threads.set(stored.id, { thread, as });
+    }
+    for (const [id, { thread }] of page.threads) {
+      if (wanted.has(id)) continue;
+      thread.dispose();
+      page.threads.delete(id);
+    }
+  }
+
+  private comment(c: model.StoredComment, name: string): vscode.Comment {
+    const time = new Date(c.created_at);
+    const labels = [
+      ...((c.version ?? 1) > 1 ? ["edited"] : []),
+      ...(c.on_confluence ? [] : ["no longer on Confluence"]),
+    ];
+    return {
+      // Neither trusted nor with HTML: other people wrote it.
+      body: new vscode.MarkdownString(c.body === null ? "*(text not stored)*" : model.readable(c.body)),
+      mode: vscode.CommentMode.Preview,
+      author: { name },
+      label: labels.join(", ") || undefined,
+      timestamp: Number.isNaN(time.getTime()) ? undefined : time,
+    };
+  }
+
+  private get names(): Record<string, string> {
+    return this.context.globalState.get<Record<string, string>>(NAMES, {});
+  }
+
+  private name({ author_id }: model.StoredComment): string {
+    return Object.hasOwn(this.names, author_id) ? this.names[author_id] : `Account …${author_id.slice(-6)}`;
+  }
+
+  /** Opens a thread from the list, on its line or, when it has none, at the top. */
+  private async show(id: string): Promise<void> {
+    const page = this.page;
+    if (!page?.stored?.threads.some((t) => t.id === id)) return;
+    const editor = await vscode.window.showTextDocument(page.document);
+    if (!page.threads.has(id)) {
+      page.opened.add(id);
+      this.draw(page);
+    }
+    const thread = page.threads.get(id)?.thread;
+    if (!thread) return;
+    const start = thread.range.start;
+    editor.selection = new vscode.Selection(start, start);
+    editor.revealRange(thread.range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+  }
+
+  // ---- The list ----
+
+  private redraw(): void {
+    const { page } = this;
+    void vscode.commands.executeCommand("setContext", "jfm.confluencePage", !!page);
+    void vscode.commands.executeCommand("setContext", "jfm.commentsNotSynced", page?.stored?.synced === false);
+    const unreadable = page?.stored?.unreadable;
+    this.tree.message =
+      page?.problem ??
+      (unreadable ? `${unreadable} stored file(s) could not be read, so something may be missing.` : undefined) ??
+      (page?.stored?.synced && !page.stored.threads.length ? "No comments." : undefined);
+    const open = page?.stored?.threads.filter((t) => t.on_confluence && !model.isResolved(t)).length;
+    this.tree.badge = open ? { value: open, tooltip: `${open} open` } : undefined;
+    this.changed.fire();
+  }
+
+  getChildren(item?: Item): Item[] {
+    const threads = this.page?.stored?.threads ?? [];
+    if (!item) return model.GROUPS.filter(([g]) => threads.some((t) => model.groupOf(t) === g)).map(([group]) => ({ group }));
+    if ("group" in item) {
+      return threads.filter((t) => model.groupOf(t) === item.group).map((thread) => ({ thread, comment: thread }));
+    }
+    return item.comment === item.thread ? item.thread.replies.map((comment) => ({ thread: item.thread, comment })) : [];
+  }
+
+  getTreeItem(item: Item): vscode.TreeItem {
+    const { Expanded, Collapsed, None } = vscode.TreeItemCollapsibleState;
+    if ("group" in item) {
+      const label = model.GROUPS.find(([g]) => g === item.group)![1];
+      return new vscode.TreeItem(label, item.group === "gone" ? Collapsed : Expanded);
+    }
+    const { thread, comment } = item;
+    const first = thread === comment;
+    const node = new vscode.TreeItem(model.summary(comment), first && thread.replies.length ? Collapsed : None);
+    node.description = [this.name(comment), first && model.isResolved(thread) ? "resolved" : ""].filter(Boolean).join(" · ");
+    node.tooltip = `${this.name(comment)}, ${new Date(comment.created_at).toLocaleString()}${first ? `\n${model.describePlace(thread)}` : ""}`;
+    node.iconPath = new vscode.ThemeIcon(!first ? "reply" : model.isResolved(thread) ? "pass" : "comment");
+    node.command = { command: "jfm.comments.show", title: "Show", arguments: [thread.id] };
+    return node;
+  }
+
+  // ---- Asking Confluence ----
+
+  private async sync(): Promise<void> {
+    const { page } = this;
+    const say = (message: string) => void vscode.window.showInformationMessage(message);
+    if (!page) return say("Open the JFM file of a Confluence page, one with a `page_id`, to sync its comments.");
+    if (!vscode.workspace.isTrusted) return say("Comments can be synced once this workspace is trusted.");
+    const { document } = page;
+    if (document.uri.scheme !== "file") return say("Save the file first: jiraiya reads the page's ID from it.");
+    if (this.syncing) return;
+    this.syncing = true;
+    const command = jiraiya();
+    const stop = new AbortController();
+    const progress = { location: vscode.ProgressLocation.Notification, title: "Copying comments from Confluence", cancellable: true };
+    try {
+      await vscode.window.withProgress(progress, async (_, token) => {
+        token.onCancellationRequested(() => stop.abort());
+        const folder = this.folder(document.uri);
+        const run = await runSync(command, document.uri.fsPath, folder, stop.signal);
+        if (run.exitCode !== 0) throw new Error(reason(run.stderr, run.exitCode));
+        await this.learnNames(command, document.getText(), folder, stop.signal);
+        // jiraiya says there when it wrote to the repository, or left something out.
+        const notes = run.stderr.trim().replaceAll(homedir(), "~");
+        say([model.describeSync(run.stdout), notes].filter(Boolean).join(" "));
+      });
+    } catch (error) {
+      if (!stop.signal.aborted) {
+        void vscode.window.showErrorMessage(`The comments were not synced: ${(error as Error).message}`);
+      }
+    } finally {
+      this.syncing = false;
+      this.refresh();
+    }
+  }
+
+  /** Looks up new authors while online. Without them the comments are still shown. */
+  private async learnNames(command: string, text: string, folder: string | undefined, signal: AbortSignal): Promise<void> {
+    try {
+      const run = await runStored(command, text, folder, signal);
+      const ids = run.exitCode === 0 ? model.unnamed(model.parseStored(run.stdout), this.names) : [];
+      if (!ids.length) return;
+      const found = await runUsers(command, ids, signal);
+      if (found.exitCode === 0) await this.context.globalState.update(NAMES, { ...this.names, ...model.parseNames(found.stdout) });
+    } catch {
+      // The next sync asks again.
+    }
+  }
+}

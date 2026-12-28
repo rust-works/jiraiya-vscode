@@ -24,7 +24,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Editing from the preview and the WYSIWYG editor is off until the workspace is trusted."
+      "description": "Editing from the preview and the WYSIWYG editor, and syncing comments, are off until the workspace is trusted."
     }
   },
   "contributes": {
@@ -59,6 +59,12 @@
         "command": "jfm.openWysiwygToSide",
         "title": "Open in WYSIWYG Editor to the Side",
         "category": "JFM"
+      },
+      {
+        "command": "jfm.comments.sync",
+        "title": "Sync Comments",
+        "category": "JFM",
+        "icon": "$(sync)"
       },
       {
         "command": "jfm.text.bold",
@@ -155,6 +161,11 @@
         "title": "Insert Table",
         "category": "JFM",
         "enablement": "jfm.textInput"
+      },
+      {
+        "command": "jfm.comments.show",
+        "title": "Show Comment",
+        "category": "JFM"
       }
     ],
     "menus": {
@@ -246,6 +257,21 @@
         {
           "command": "jfm.text.table",
           "when": "editorLangId == markdown && jfm.textInput"
+        },
+        {
+          "command": "jfm.comments.sync",
+          "when": "jfm.confluencePage"
+        },
+        {
+          "command": "jfm.comments.show",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "jfm.comments.sync",
+          "when": "view == jfm.comments",
+          "group": "navigation"
         }
       ]
     },
@@ -410,6 +436,22 @@
         "key": "ctrl+shift+i",
         "mac": "cmd+shift+i",
         "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && jfm.textInput"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "jfm.comments",
+          "name": "Confluence Comments",
+          "when": "jfm.confluencePage"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "jfm.comments",
+        "contents": "This page's comments have not been copied to this computer.\n[Sync Comments](command:jfm.comments.sync)",
+        "when": "jfm.commentsNotSynced && isWorkspaceTrusted"
       }
     ]
   },

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { Comments } from "./comments/view";
 import { runToAdf } from "./convert";
 import { isJfm, parseOutput, Problem } from "./diagnostics";
 import { Previews } from "./preview";
@@ -7,7 +8,7 @@ import { registerWysiwyg } from "./wysiwyg/provider";
 
 const DEBOUNCE_MS = 400;
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): { comments: Comments } {
   const collection = vscode.languages.createDiagnosticCollection("jfm");
   const timers = new Map<string, NodeJS.Timeout>();
   const running = new Map<string, AbortController>();
@@ -107,4 +108,5 @@ export function activate(context: vscode.ExtensionContext): void {
   registerWysiwyg(context);
   registerTextInput(context);
   vscode.workspace.textDocuments.forEach((d) => refresh(d));
+  return { comments: new Comments(context) };
 }

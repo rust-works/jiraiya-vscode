@@ -12,8 +12,10 @@ A prototype VS Code extension for JFM (JIRA-Flavoured Markdown), the format
 - **Simple editing** in the preview: tick tasks, change a status, or edit the
   source of one block.
 - An optional **WYSIWYG editor**: type into the page itself.
+- **Confluence comments** beside the text they are about, also offline.
 
-Your text is converted on your computer, and no credentials are needed.
+Your text is converted on your computer, and no credentials are needed. Only
+syncing comments uses jiraiya's login.
 
 ## Requirements
 
@@ -70,6 +72,32 @@ untrusted workspace and for read-only documents.
 
 To tick a task or change a status, the extension writes the document to a
 temporary file that only you can read, for `convert splice`, and removes it.
+
+## Confluence comments
+
+In a JFM file with a `page_id`, run **JFM: Sync Comments**, or press the button
+in **Confluence Comments** in the Explorer. jiraiya then copies the page's
+comments, replies and versions to this computer, and they are shown from that
+copy, also offline.
+
+- **In the text editor**, each comment is a thread on the words it is about, and
+  follows them as you type.
+- **In the list** are all of them, also those on the whole page, those whose
+  words are not in your version or cannot be placed for sure, and those no
+  longer on Confluence. Clicking one of these opens it on the file's first line.
+
+Each says which version of the page it was made on. A place that is uncertain is
+never shown as if it were known.
+
+Comments can only be read here for now. A sync changes nothing on Confluence and
+never sends what is queued in jiraiya, also with `"send": "auto"` in its
+settings. It does not change your file. With `"store": "repo"` in
+`.jiraiya/settings.json`, jiraiya also writes the comments to `.jiraiya/` in the
+repository, and the extension says so.
+
+New authors' names are looked up during a sync, and only the names are kept.
+Images in comments are shown as links. Comments need a jiraiya that has
+`confluence sync`, which 0.2.0 has not. Syncing is off in an untrusted workspace.
 
 ## WYSIWYG editor
 
