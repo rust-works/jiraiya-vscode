@@ -1,3 +1,6 @@
+import { parseThreadRequest } from "./comments/cards";
+import { carried, placeThreads } from "./comments/place";
+import type { Comments, Shown } from "./comments/view";
 import { imageOptions, imageRoot } from "./images";
 import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
@@ -37,7 +40,7 @@ interface Rendered {
 export class Previews {
   private readonly open = new Map<string, Preview>();
 
-  constructor(context: vscode.ExtensionContext) {
+  constructor(context: vscode.ExtensionContext, comments: Comments) {
     const find = (d: vscode.TextDocument) => this.open.get(d.uri.toString());
     context.subscriptions.push(
       vscode.commands.registerCommand("jfm.showPreviewToSide", () => {
@@ -54,9 +57,11 @@ export class Previews {
         }
         this.open.set(
           key,
-          new Preview(context.extensionUri, document, () => this.open.delete(key)),
+          new Preview(context.extensionUri, document, comments, () => this.open.delete(key)),
         );
       }),
+      comments.onDidRead((uri) => this.open.get(uri.toString())?.refresh()),
+      comments.onDidReveal(({ uri, id }) => this.open.get(uri.toString())?.revealThread(id)),
       vscode.workspace.onDidOpenTextDocument((d) => find(d)?.refresh()),
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.contentChanges.length > 0) find(e.document)?.refresh(DEBOUNCE_MS);
@@ -80,12 +85,14 @@ class Preview {
   private readonly root: vscode.Uri | undefined;
   /** What the webview should show. It asks again whenever it is loaded anew. */
   private state: { html?: string; error?: string; revision?: number } = {};
+  /** Kept when the document is closed, as the page is. */
+  private shown: Shown | undefined;
   private rendered: Rendered | undefined;
   private revisions = 0;
   private editing = false;
   private visible = true;
 
-  constructor(extensionUri: vscode.Uri, document: vscode.TextDocument, onClosed: () => void) {
+  constructor(extensionUri: vscode.Uri, document: vscode.TextDocument, private readonly comments: Comments, onClosed: () => void) {
     this.uri = document.uri;
     this.root = imageRoot(this.uri);
     const media = vscode.Uri.joinPath(extensionUri, "media");
@@ -102,6 +109,8 @@ class Preview {
     webview.onDidReceiveMessage((message: unknown) => {
       if (message === "ready") this.post();
       else {
+        const thread = parseThreadRequest(message);
+        if (thread !== undefined) return void this.sendThread(thread);
         const request = parseRequest(message);
         if (request) void this.obey(request);
       }
@@ -140,6 +149,16 @@ class Preview {
 
   private post(): void {
     void this.panel.webview.postMessage(this.state);
+    void this.panel.webview.postMessage({ type: "threads", cards: this.shown?.cards ?? [] });
+  }
+
+  private async sendThread(id: string): Promise<void> {
+    const bodies = this.shown && (await this.comments.bodiesOf(this.shown, id));
+    if (bodies && !this.abort.signal.aborted) void this.panel.webview.postMessage({ type: "thread", id, bodies });
+  }
+
+  revealThread(id: string): void {
+    if (this.panel.visible) void this.panel.webview.postMessage({ type: "reveal", id });
   }
 
   private document(): vscode.TextDocument | undefined {
@@ -176,19 +195,24 @@ class Preview {
       // Editing is not offered in an untrusted workspace, or on a read-only file system.
       let editable =
         vscode.workspace.isTrusted && vscode.workspace.fs.isWritableFileSystem(this.uri.scheme) !== false;
-      let run = await this.convert(command, text, editable);
-      if (editable && lacksSourceMap(run)) {
+      if (open) this.shown = this.comments.shownOn(this.uri);
+      const { shown } = this;
+      let mapping = editable || !!shown?.threads.length;
+      let run = await this.convert(command, text, mapping);
+      if (mapping && lacksSourceMap(run)) {
         // An older jiraiya: preview as before.
-        editable = false;
+        editable = mapping = false;
         run = await this.convert(command, text, false);
       }
       if (run.exitCode === 0) {
         let adf = JSON.parse(run.stdout) as AdfNode;
-        if (editable) {
+        let places;
+        if (mapping) {
           const mapped = JSON.parse(run.stdout) as { adf: AdfNode; sourceMap: SourceLines[] };
           adf = mapped.adf;
+          if (shown) places = placeThreads(adf, mapped.sourceMap, carried(shown.threads, shown.text, text));
           const same = this.rendered?.text === text && this.rendered.version === version;
-          rendered = {
+          if (editable) rendered = {
             revision: same ? this.rendered!.revision : ++this.revisions,
             version,
             text,
@@ -201,6 +225,7 @@ class Preview {
           ...pageTitle(text),
           ...imageOptions(this.uri, this.panel.webview, this.root),
           editable,
+          places,
         });
         next = { html, revision: rendered?.revision };
       } else {
@@ -339,11 +364,14 @@ function shell(webview: vscode.Webview, media: vscode.Uri): string {
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${file("preview.css")}">
+<link rel="stylesheet" href="${file("comments.css")}">
 <title>JFM preview</title>
 </head>
 <body>
 <div id="error" role="status" hidden></div>
 <main id="content"></main>
+<section id="threads" aria-label="Comments" hidden></section>
+<div id="thread" role="dialog" aria-label="Comment" tabindex="-1" hidden></div>
 <button id="edit-block" type="button" hidden>Edit source</button>
 <form id="editor" hidden aria-label="Edit">
 <div id="editor-title"></div>
@@ -358,6 +386,7 @@ function shell(webview: vscode.Webview, media: vscode.Uri): string {
 <button type="button" id="editor-cancel">Cancel</button>
 </div>
 </form>
+<script nonce="${nonce}" src="${file("comments.js")}"></script>
 <script nonce="${nonce}" src="${file("preview.js")}"></script>
 </body>
 </html>`;

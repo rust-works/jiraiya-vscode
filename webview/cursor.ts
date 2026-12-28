@@ -39,17 +39,23 @@ export function placeOf(view: EditorView): Place {
   return { block: [...block, $head.index($head.depth)], offset: 0 };
 }
 
-/** Moves the cursor to `place` and into sight, without taking the focus. */
-export function moveTo(view: EditorView, { block, offset }: Place): void {
-  let node: PMNode = view.state.doc;
+/** The node that `block` leads to, or the last on the way that can be gone into, and where its content starts. */
+export function nodeAt(doc: PMNode, block: readonly number[]): { node: PMNode; start: number; whole: boolean } {
+  let node = doc;
   let start = 0;
   for (const index of block) {
-    if (node.isAtom || index >= node.childCount) break;
+    if (node.isAtom || index >= node.childCount) return { node, start, whole: false };
     for (let i = 0; i < index; i++) start += node.child(i).nodeSize;
     node = node.child(index);
     // Past the node's opening token.
     start += 1;
   }
+  return { node, start, whole: !node.isAtom };
+}
+
+/** Moves the cursor to `place` and into sight, without taking the focus. */
+export function moveTo(view: EditorView, { block, offset }: Place): void {
+  const { node, start } = nodeAt(view.state.doc, block);
   const at = node.isTextblock ? start + Math.min(offset, node.content.size) : start;
   const position = Math.min(at, view.state.doc.content.size);
   view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(position))).setMeta(remote, true));

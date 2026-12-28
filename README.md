@@ -82,11 +82,18 @@ copy, also offline.
 
 - **In the text editor**, each comment is a thread on the words it is about, and
   follows them as you type.
+- **In the preview and the WYSIWYG editor**, those words are highlighted, with a
+  dotted line if the comment is resolved. Click them to read the thread. When
+  the words are not known for sure, or are in a code block of the preview, a
+  marker beside the block opens it instead. The other comments are below the
+  page.
 - **In the list** are all of them, also those on the whole page, those whose
   words are not in your version or cannot be placed for sure, and those no
-  longer on Confluence. Clicking one of these opens it on the file's first line.
+  longer on Confluence. Clicking one shows it in the WYSIWYG editor if that is
+  in front, and otherwise in the text, where one with no place opens on the
+  file's first line.
 
-The text shows up to 200, open ones first; the others open from the list. Two
+The text editor shows up to 200, open ones first; the others open from the list. Two
 comments on the same words in one paragraph may both be shown on both.
 
 Each says which version of the page it was made on. A place that is uncertain is
@@ -99,7 +106,7 @@ settings. It does not change your file. With `"store": "repo"` in
 repository, and the extension says so.
 
 New authors' names are looked up during a sync, and only the names are kept.
-Images in comments are shown as links. Comments need a jiraiya that has
+Images in comments are never loaded. Comments need a jiraiya that has
 `confluence sync`, which 0.2.0 has not. Syncing is off in an untrusted workspace.
 
 ## WYSIWYG editor

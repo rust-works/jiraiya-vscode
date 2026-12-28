@@ -6,6 +6,8 @@ import { dirname } from "node:path";
 import * as vscode from "vscode";
 import { runStored, runSync, runUsers } from "../convert";
 import { LatestRunner } from "../latest";
+import { bodyHtml } from "./body";
+import { Card, cardOf, labelOf } from "./cards";
 import * as model from "./model";
 
 /** VS Code itself keeps the threads that are closed on their lines until then. */
@@ -17,6 +19,7 @@ const DEBOUNCE_MS = 1000;
 const BATCH = 10;
 const BATCH_PAUSE_MS = 30;
 const MAX_IN_TEXT = 200;
+const MAX_BODIES = 2000;
 const NAMES = "jfm.names";
 
 const jiraiya = () => vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");
@@ -28,6 +31,8 @@ const reason = (stderr: string, exitCode: number) =>
 /** One open document. */
 class Page {
   stored: model.Stored | undefined;
+  /** The text that `stored` was placed in. */
+  text = "";
   problem: string | undefined;
   readonly threads = new Map<string, { thread: vscode.CommentThread; as: string }>();
   /** Those with no place that were opened from the list. */
@@ -46,6 +51,14 @@ class Page {
   }
 }
 
+/** The comments of a document, for a page that draws it. */
+export interface Shown {
+  threads: readonly model.StoredThread[];
+  /** The text that they were placed in. */
+  text: string;
+  cards: Card[];
+}
+
 type Item = { group: model.Group } | { thread: model.StoredThread; comment: model.StoredComment };
 
 export class Comments implements vscode.TreeDataProvider<Item> {
@@ -57,6 +70,14 @@ export class Comments implements vscode.TreeDataProvider<Item> {
   private readonly tree: vscode.TreeView<Item>;
   private current: vscode.Uri | undefined;
   private syncing = false;
+  /** Bodies already converted. */
+  private readonly bodies = new Map<string, Promise<string>>();
+  private readonly didRead = new vscode.EventEmitter<vscode.Uri>();
+  /** The comments of a document may have changed. */
+  readonly onDidRead = this.didRead.event;
+  private readonly revealed = new vscode.EventEmitter<{ uri: vscode.Uri; id: string }>();
+  /** A comment was chosen in the list. */
+  readonly onDidReveal = this.revealed.event;
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.tree = vscode.window.createTreeView("jfm.comments", { treeDataProvider: this, showCollapseAll: true });
@@ -65,6 +86,8 @@ export class Comments implements vscode.TreeDataProvider<Item> {
       this.log,
       this.tree,
       this.changed,
+      this.didRead,
+      this.revealed,
       vscode.workspace.onDidOpenTextDocument((d) => this.track(d)),
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (!e.contentChanges.length) return;
@@ -95,6 +118,31 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     return [...(this.pages.get(uri.toString())?.threads.values() ?? [])].map((t) => t.thread);
   }
 
+  /** What to show on a page that draws `uri`, if it is open and its comments are known. */
+  shownOn(uri: vscode.Uri): Shown | undefined {
+    const page = this.pages.get(uri.toString());
+    if (!page?.stored) return undefined;
+    return { threads: page.stored.threads, text: page.text, cards: page.stored.threads.map((t) => cardOf(t, (c) => this.name(c))) };
+  }
+
+  /** The bodies of a thread's comments, as HTML. */
+  async bodiesOf({ threads }: Shown, id: string): Promise<string[] | undefined> {
+    const thread = threads.find((t) => t.id === id);
+    if (!thread) return undefined;
+    const command = jiraiya();
+    return Promise.all(
+      [thread, ...thread.replies].map(({ body }) => {
+        const key = JSON.stringify([command, body]);
+        let html = this.bodies.get(key);
+        if (!html) {
+          if (this.bodies.size >= MAX_BODIES) this.bodies.clear();
+          this.bodies.set(key, (html = bodyHtml(command, body, new AbortController().signal)));
+        }
+        return html;
+      }),
+    );
+  }
+
   // ---- Which document ----
 
   private track(document: vscode.TextDocument, delay = 0): void {
@@ -115,7 +163,9 @@ export class Comments implements vscode.TreeDataProvider<Item> {
 
   private drop(uri: vscode.Uri): void {
     this.pages.get(uri.toString())?.dispose();
-    if (this.pages.delete(uri.toString())) this.redraw();
+    if (!this.pages.delete(uri.toString())) return;
+    this.redraw();
+    this.didRead.fire(uri);
   }
 
   private refresh(): void {
@@ -151,6 +201,7 @@ export class Comments implements vscode.TreeDataProvider<Item> {
       const run = await runStored(jiraiya(), text, this.folder(document.uri), abort.signal);
       if (run.exitCode === 0) {
         page.stored = model.parseStored(run.stdout);
+        page.text = text;
         page.problem = undefined;
       } else {
         const old = /unrecognized subcommand|unexpected argument/.test(run.stderr);
@@ -164,6 +215,7 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     // A change since then has asked for another run, whose lines will be right.
     if (abort.signal.aborted || document.version !== version) return;
     this.redraw();
+    this.didRead.fire(document.uri);
     await this.draw(page);
   }
 
@@ -234,16 +286,12 @@ export class Comments implements vscode.TreeDataProvider<Item> {
 
   private comment(c: model.StoredComment, name: string): vscode.Comment {
     const time = new Date(c.created_at);
-    const labels = [
-      ...((c.version ?? 1) > 1 ? ["edited"] : []),
-      ...(c.on_confluence ? [] : ["no longer on Confluence"]),
-    ];
     return {
       // Neither trusted nor with HTML: other people wrote it.
       body: new vscode.MarkdownString(c.body === null ? "*(text not stored)*" : model.readable(c.body)),
       mode: vscode.CommentMode.Preview,
       author: { name },
-      label: labels.join(", ") || undefined,
+      label: labelOf(c) || undefined,
       timestamp: Number.isNaN(time.getTime()) ? undefined : time,
     };
   }
@@ -256,10 +304,17 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     return Object.hasOwn(this.names, author_id) ? this.names[author_id] : `Account …${author_id.slice(-6)}`;
   }
 
-  /** Opens a thread from the list, on its line or, when it has none, at the top. */
+  /**
+   * Opens a thread from the list: in the WYSIWYG editor if that is in front,
+   * and else in the text, on its line or, when it has none, at the top.
+   */
   private async show(id: string): Promise<void> {
     const page = this.page;
     if (!page?.stored?.threads.some((t) => t.id === id)) return;
+    const { uri } = page.document;
+    this.revealed.fire({ uri, id });
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    if (input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString()) return;
     const editor = await vscode.window.showTextDocument(page.document);
     if (!page.threads.has(id)) {
       page.opened.add(id);
