@@ -8,15 +8,45 @@ on:
 permissions:
   contents: read
 
+env:
+  # The jiraiya to test with: a commit, since no release has all that is needed.
+  # Raise it when the extension needs something newer.
+  JIRAIYA_REV: bb93457a5baf38e84af763c35eec338dbdb10f3d
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
+      - name: Look for a jiraiya built before
+        id: jiraiya
+        uses: actions/cache@v4
+        with:
+          path: ~/jiraiya
+          key: jiraiya-${{ runner.os }}-${{ runner.arch }}-${{ env.JIRAIYA_REV }}
+      - name: Build jiraiya
+        if: steps.jiraiya.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable install --locked --root ~/jiraiya --bin jiraiya \
+            --git https://github.com/rust-works/jiraiya --rev "$JIRAIYA_REV" jiraiya
+      - run: echo "$HOME/jiraiya/bin" >> "$GITHUB_PATH"
+      - run: jiraiya --version
       - run: npm ci
-      - run: npm test
+      - name: Unit tests, none of them skipped
+        run: |
+          npm test | tee "$RUNNER_TEMP/unit.log"
+          ! grep -E '# SKIP|^﹣' "$RUNNER_TEMP/unit.log"
+        shell: bash
+      - name: Tests in VS Code
+        timeout-minutes: 10
+        run: |
+          xvfb-run -a npm run test:integration | tee "$RUNNER_TEMP/vscode.log"
+          ! grep '^SKIPPED' "$RUNNER_TEMP/vscode.log" | grep -v 'cursor sync'
+        shell: bash
       - run: npx vsce package

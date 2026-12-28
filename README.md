@@ -236,8 +236,9 @@ npm run test:integration  # in a real VS Code, with the installed jiraiya
 ```
 
 The unit and integration tests of editing are skipped unless the jiraiya in use can do it.
-`JFM_TEST_JIRAIYA=/path/to/jiraiya` in front of either picks another one. CI has
-no jiraiya, so it runs neither.
+`JFM_TEST_JIRAIYA=/path/to/jiraiya` in front of either picks another one. CI
+builds the commit named by `JIRAIYA_REV` in `.github/workflows/ci.yml`, runs both on Linux and
+fails if a test is skipped, except cursor sync, which no jiraiya on its main branch can do yet.
 
 `npm test` also renders every parent and child, and every pair of marks, that the ADF schema allows,
 a list of attribute values (`test/coverage/variants.ts`), and every example in the JFM specification.
