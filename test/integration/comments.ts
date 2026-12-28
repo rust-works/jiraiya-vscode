@@ -137,10 +137,16 @@ esac
     await vscode.commands.executeCommand("jfm.comments.sync");
     assert.equal(calls().length, running);
     await says(/Copying comments from Confluence/);
-    await inWorkbench(
-      "[...document.querySelectorAll('.notification-list-item .monaco-button')].find((b) => b.innerText.trim() === 'Cancel').click()",
-    );
-    await sync;
+    let stopped = false;
+    void sync.then(() => (stopped = true));
+    // A click is lost when VS Code draws the message anew at that moment.
+    await until("the sync was not stopped", async () => {
+      await inWorkbench(
+        "[...document.querySelectorAll('.notification-list-item .monaco-button')].find((b) => b.innerText.trim() === 'Cancel')?.click()",
+      );
+      await sleep(200);
+      return stopped;
+    });
     const pid = Number(readFileSync(at("pid"), "utf8"));
     await until("jiraiya still runs", () => {
       try {
