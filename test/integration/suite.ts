@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { comments } from "./comments";
+import { comments, syncing } from "./comments";
+import { images } from "./images";
 import { wysiwyg } from "./wysiwyg";
 import { inPreview } from "./webview";
 
@@ -26,9 +27,11 @@ export async function run(): Promise<void> {
   await validates();
   await textInput();
   await comments(jiraiya());
+  await syncing(jiraiya());
   await previews();
   await withOldJiraiya();
   await wysiwyg(canSplice());
+  if (canSplice()) await images();
   if (canEdit()) await edits();
   else console.log("SKIPPED: editing, which this jiraiya cannot do. Set JFM_TEST_JIRAIYA.");
 }

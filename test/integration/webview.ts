@@ -48,3 +48,20 @@ async function inPage(marker: string, expression: string): Promise<unknown> {
   }
   return undefined;
 }
+
+/** The value of `expression` in VS Code's own window, around the editors. */
+export async function inWorkbench(expression: string): Promise<unknown> {
+  const targets = (await (await fetch(`http://127.0.0.1:${process.env.JFM_TEST_PORT}/json/list`)).json()) as (Target & { type: string })[];
+  const socket = new WebSocket(targets.find((t) => t.type === "page")!.webSocketDebuggerUrl!);
+  try {
+    await new Promise((done, failed) => {
+      socket.onopen = done;
+      socket.onerror = failed;
+    });
+    const reply = new Promise<MessageEvent>((done) => (socket.onmessage = done));
+    socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } }));
+    return JSON.parse((await reply).data).result?.result?.value;
+  } finally {
+    socket.close();
+  }
+}

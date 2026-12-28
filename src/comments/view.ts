@@ -1,14 +1,22 @@
 // The comments of a Confluence page beside its text: as threads on the lines
 // they are about, and in a list that also has those with no place in it.
 // They come from jiraiya's own copy. Only "Sync Comments" asks Confluence.
-import { homedir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as vscode from "vscode";
 import { runStored, runSync, runUsers } from "../convert";
 import { LatestRunner } from "../latest";
 import * as model from "./model";
 
-const DEBOUNCE_MS = 400;
+/** VS Code itself keeps the threads that are closed on their lines until then. */
+const DEBOUNCE_MS = 1000;
+/**
+ * Threads are changed a few at a time. Changing hundreds at once stops VS Code
+ * for seconds, since it goes through all of them for each.
+ */
+const BATCH = 10;
+const BATCH_PAUSE_MS = 30;
+const MAX_IN_TEXT = 200;
 const NAMES = "jfm.names";
 
 const jiraiya = () => vscode.workspace.getConfiguration("jfm").get<string>("path", "jiraiya");
@@ -42,6 +50,7 @@ type Item = { group: model.Group } | { thread: model.StoredThread; comment: mode
 
 export class Comments implements vscode.TreeDataProvider<Item> {
   private readonly controller = vscode.comments.createCommentController("jfm.comments", "Confluence comments");
+  private readonly log = vscode.window.createOutputChannel("JFM Comments");
   private readonly pages = new Map<string, Page>();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
@@ -53,11 +62,14 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     this.tree = vscode.window.createTreeView("jfm.comments", { treeDataProvider: this, showCollapseAll: true });
     context.subscriptions.push(
       this.controller,
+      this.log,
       this.tree,
       this.changed,
       vscode.workspace.onDidOpenTextDocument((d) => this.track(d)),
       vscode.workspace.onDidChangeTextDocument((e) => {
-        if (e.contentChanges.length) this.track(e.document, DEBOUNCE_MS);
+        if (!e.contentChanges.length) return;
+        this.moveOpen(e);
+        this.track(e.document, DEBOUNCE_MS);
       }),
       vscode.workspace.onDidCloseTextDocument((d) => this.drop(d.uri)),
       vscode.workspace.onDidChangeConfiguration((e) => {
@@ -89,7 +101,7 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     if (document.languageId !== "markdown" || !["file", "untitled", "vscode-remote"].includes(document.uri.scheme)) return;
     const key = document.uri.toString();
     let page = this.pages.get(key);
-    if (!model.namesPage(document.getText())) {
+    if (!model.pageId(document.getText())) {
       if (page) this.drop(document.uri);
       return;
     }
@@ -151,22 +163,46 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     }
     // A change since then has asked for another run, whose lines will be right.
     if (abort.signal.aborted || document.version !== version) return;
-    this.draw(page);
     this.redraw();
+    await this.draw(page);
   }
 
   // ---- Threads in the text ----
 
-  private draw(page: Page): void {
-    const { document } = page;
+  /**
+   * Moves the open threads with the text at once: VS Code leaves these behind.
+   * There are few, and all are placed anew soon after.
+   */
+  private moveOpen({ document, contentChanges }: vscode.TextDocumentChangeEvent): void {
+    for (const { thread } of this.pages.get(document.uri.toString())?.threads.values() ?? []) {
+      // One with no place stays at the top.
+      if (thread.collapsibleState !== vscode.CommentThreadCollapsibleState.Expanded || thread.range.end.line === 0) continue;
+      const { start, end } = thread.range;
+      let span: model.Span = { startLine: start.line, startCharacter: start.character, endLine: end.line, endCharacter: end.character };
+      for (const change of contentChanges) span = model.moved(span, change);
+      const range = new vscode.Range(span.startLine, span.startCharacter, span.endLine, span.endCharacter);
+      if (range.start.line !== start.line || range.end.line !== end.line) thread.range = range;
+    }
+  }
+
+  private async draw(page: Page): Promise<void> {
+    const { document, stored: copy } = page;
+    const version = document.version;
+    let changes = 0;
+    /** Whether to go on. When not, the text or the copy has changed, and another run follows. */
+    const next = async () => {
+      if (++changes % BATCH === 0) await new Promise((done) => setTimeout(done, BATCH_PAUSE_MS));
+      return !page.abort.signal.aborted && document.version === version && page.stored === copy;
+    };
     const lines = Array.from({ length: document.lineCount }, (_, i) => document.lineAt(i).text);
     const wanted = new Set<string>();
-    for (const stored of page.stored?.threads ?? []) {
+    const inText = model.inText(copy?.threads ?? [], MAX_IN_TEXT);
+    for (const stored of copy?.threads ?? []) {
       const position = model.groupOf(stored) === "text" ? stored.placement?.position : undefined;
-      if (!position && !page.opened.has(stored.id)) continue;
+      if (!inText.has(stored.id) && !page.opened.has(stored.id)) continue;
       wanted.add(stored.id);
       // One with no place goes on the first line, which is not page text, and says so.
-      const span = position ? model.spanOf(position, lines) : { startLine: 0, startCharacter: 0, endLine: 0, endCharacter: 0 };
+      const span = position ? model.spanOf(position, lines, !!stored.placement?.reason.startsWith("marker")) : { startLine: 0, startCharacter: 0, endLine: 0, endCharacter: 0 };
       const comments = [stored, ...stored.replies];
       const names = comments.map((c) => this.name(c));
       const as = JSON.stringify([stored, names]);
@@ -174,7 +210,9 @@ export class Comments implements vscode.TreeDataProvider<Item> {
       const shown = page.threads.get(stored.id);
       // Set only when it differs, so that a thread being read is not disturbed by typing.
       if (shown?.as === as) {
-        if (!shown.thread.range?.isEqual(range)) shown.thread.range = range;
+        if (shown.thread.range?.isEqual(range)) continue;
+        shown.thread.range = range;
+        if (!(await next())) return;
         continue;
       }
       const thread = shown?.thread ?? this.controller.createCommentThread(document.uri, range, []);
@@ -184,11 +222,13 @@ export class Comments implements vscode.TreeDataProvider<Item> {
       thread.state = model.isResolved(stored) ? vscode.CommentThreadState.Resolved : vscode.CommentThreadState.Unresolved;
       thread.comments = comments.map((c, i) => this.comment(c, names[i]));
       page.threads.set(stored.id, { thread, as });
+      if (!(await next())) return;
     }
     for (const [id, { thread }] of page.threads) {
       if (wanted.has(id)) continue;
       thread.dispose();
       page.threads.delete(id);
+      if (!(await next())) return;
     }
   }
 
@@ -223,7 +263,7 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     const editor = await vscode.window.showTextDocument(page.document);
     if (!page.threads.has(id)) {
       page.opened.add(id);
-      this.draw(page);
+      await this.draw(page);
     }
     const thread = page.threads.get(id)?.thread;
     if (!thread) return;
@@ -240,9 +280,11 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     void vscode.commands.executeCommand("setContext", "jfm.confluencePage", !!page);
     void vscode.commands.executeCommand("setContext", "jfm.commentsNotSynced", page?.stored?.synced === false);
     const unreadable = page?.stored?.unreadable;
+    const placed = page?.stored?.threads.filter((t) => model.groupOf(t) === "text").length ?? 0;
     this.tree.message =
       page?.problem ??
       (unreadable ? `${unreadable} stored file(s) could not be read, so something may be missing.` : undefined) ??
+      (placed > MAX_IN_TEXT ? `The text shows ${MAX_IN_TEXT} of ${placed} comments. Click one here to show it too.` : undefined) ??
       (page?.stored?.synced && !page.stored.threads.length ? "No comments." : undefined);
     const open = page?.stored?.threads.filter((t) => t.on_confluence && !model.isResolved(t)).length;
     this.tree.badge = open ? { value: open, tooltip: `${open} open` } : undefined;
@@ -262,11 +304,15 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     const { Expanded, Collapsed, None } = vscode.TreeItemCollapsibleState;
     if ("group" in item) {
       const label = model.GROUPS.find(([g]) => g === item.group)![1];
-      return new vscode.TreeItem(label, item.group === "gone" ? Collapsed : Expanded);
+      const node = new vscode.TreeItem(label, item.group === "gone" ? Collapsed : Expanded);
+      node.id = item.group;
+      return node;
     }
     const { thread, comment } = item;
     const first = thread === comment;
     const node = new vscode.TreeItem(model.summary(comment), first && thread.replies.length ? Collapsed : None);
+    // So that what is folded stays so while the text is typed in.
+    node.id = `${thread.id}/${comment.id}`;
     node.description = [this.name(comment), first && model.isResolved(thread) ? "resolved" : ""].filter(Boolean).join(" · ");
     node.tooltip = `${this.name(comment)}, ${new Date(comment.created_at).toLocaleString()}${first ? `\n${model.describePlace(thread)}` : ""}`;
     node.iconPath = new vscode.ThemeIcon(!first ? "reply" : model.isResolved(thread) ? "pass" : "comment");
@@ -289,16 +335,22 @@ export class Comments implements vscode.TreeDataProvider<Item> {
     const stop = new AbortController();
     const progress = { location: vscode.ProgressLocation.Notification, title: "Copying comments from Confluence", cancellable: true };
     try {
-      await vscode.window.withProgress(progress, async (_, token) => {
+      const result = await vscode.window.withProgress(progress, async (_, token) => {
         token.onCancellationRequested(() => stop.abort());
         const folder = this.folder(document.uri);
+        // jiraiya reads the file, which may not say yet what the editor does.
+        const saved = document.isDirty ? await readFile(document.uri.fsPath, "utf8").catch(() => "") : document.getText();
+        if (model.pageId(saved) !== model.pageId(document.getText())) throw new Error("the page's ID was changed. Save the file first.");
         const run = await runSync(command, document.uri.fsPath, folder, stop.signal);
         if (run.exitCode !== 0) throw new Error(reason(run.stderr, run.exitCode));
         await this.learnNames(command, document.getText(), folder, stop.signal);
-        // jiraiya says there when it wrote to the repository, or left something out.
-        const notes = run.stderr.trim().replaceAll(homedir(), "~");
-        say([model.describeSync(run.stdout), notes].filter(Boolean).join(" "));
+        return run;
       });
+      const notes = result.stderr.trim();
+      const message = [model.describeSync(result.stdout), model.describeNotes(notes)].filter(Boolean).join(" ");
+      if (!notes) return say(message);
+      this.log.appendLine(notes);
+      void vscode.window.showInformationMessage(message, "Details").then((chosen) => chosen && this.log.show());
     } catch (error) {
       if (!stop.signal.aborted) {
         void vscode.window.showErrorMessage(`The comments were not synced: ${(error as Error).message}`);

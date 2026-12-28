@@ -63,12 +63,61 @@ test("a comment is put on its words only when they can be only one thing", () =>
   assert.equal(model.spanOf({ start_line: 9, end_line: 12, text: "x" }, ["a"]).endLine, 0);
 });
 
+test("a highlight says which words are meant", () => {
+  const span = (source: string, text: string) => {
+    const lines = source.split("\n");
+    const s = model.spanOf({ start_line: 1, end_line: lines.length, text }, lines, true);
+    const before = (line: number, at: number) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + at;
+    return source.slice(before(s.startLine, s.startCharacter), before(s.endLine, s.endCharacter));
+  };
+  const on = (text: string, ...ids: string[]) => `[${text}]{${ids.map((i) => `annotation-id="${i}"`).join(" ")} annotation-type=inlineComment}`;
+  /** From the first word to the last, without the outer brackets. */
+  const inside = (source: string) => source.slice(1, source.lastIndexOf("]"));
+  // A repeated word, formatting, and a mention inside.
+  assert.equal(span(`${on("banana", "a")} in \`banana\`, banana.`, "banana"), "banana");
+  const bold = `${on("Intro with ", "a")}**${on("bold", "a")}**`;
+  assert.equal(span(`${bold}, *italic*`, "Intro with bold"), inside(bold));
+  const mention = `${on("ping ", "a")}:mention[@Ann]{id=1:2}${on(" now", "a")}`;
+  assert.equal(span(`${mention} please`, "ping @Ann now"), inside(mention));
+  // Two items of a list, and escapes.
+  const items = `${on("fig", "a", "b")}\n- ${on("fig", "a")}`;
+  assert.equal(span(`- one ${items} two\n- three`, "fig\nfig"), inside(items));
+  assert.equal(span(on("Literal \\*not \\[x\\]\\*", "a") + " Literal", "Literal *not [x]*"), "Literal \\*not \\[x\\]\\*");
+  // Two comments on the same words: either may be meant, so it is both.
+  const both = `${on("aa", "a")}${on("aa", "b")}`;
+  assert.equal(span(`x ${both} y`, "aa"), inside(both));
+  // Not to be compared, or not there: the whole block.
+  const emoji = `${on("so ", "a")}:smile:{text="😄"} ${on("x", "b")}`;
+  assert.equal(span(emoji, "so 😄"), emoji);
+  assert.equal(span(`${on("one", "a")} two two`, "two"), `${on("one", "a")} two two`);
+});
+
 test("an uncertain or lost comment is never put in the text", () => {
   const position = { start_line: 1, end_line: 1, text: "the words" };
   assert.equal(model.groupOf(thread({})), "text");
   assert.equal(model.groupOf(thread({ placement: { state: "uncertain", reason: "weak_context", position } })), "unplaced");
   assert.equal(model.groupOf(thread({ placement: { state: "some_new_state", reason: "x", position } })), "unplaced");
   assert.equal(model.groupOf(thread({ on_confluence: false })), "gone");
+});
+
+test("a thread moves with the text before it", () => {
+  const at = { startLine: 5, startCharacter: 4, endLine: 5, endCharacter: 9 };
+  const change = (l1: number, c1: number, l2: number, c2: number, text: string) => {
+    const s = model.moved(at, { range: { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } }, text });
+    return [s.startLine, s.startCharacter, s.endLine, s.endCharacter];
+  };
+  assert.deepEqual(change(2, 0, 2, 0, "a\r\nb\n"), [7, 4, 7, 9]);
+  assert.deepEqual(change(1, 3, 3, 0, ""), [3, 4, 3, 9]);
+  assert.deepEqual(change(5, 0, 5, 2, "xyz"), [5, 5, 5, 10]);
+  assert.deepEqual(change(5, 0, 5, 0, "one\n"), [6, 4, 6, 9]);
+  assert.deepEqual(change(5, 6, 5, 6, "in"), [5, 4, 5, 11]);
+  assert.deepEqual(change(6, 0, 7, 0, "after"), [5, 4, 5, 9]);
+});
+
+test("of very many, the open ones are shown in the text", () => {
+  const many = ["1", "2", "3", "4"].map((id) => thread({ id, status: id === "1" ? "resolved" : "open" }));
+  assert.deepEqual([...model.inText([...many, thread({ id: "5", on_confluence: false })], 3)], ["2", "3", "4"]);
+  assert.deepEqual([...model.inText(many, 9)], ["2", "3", "4", "1"]);
 });
 
 test("a thread says where it stands", () => {
@@ -91,10 +140,10 @@ test("showing a comment loads nothing and reduces directives to words", () => {
 });
 
 test("only a page's file has comments", () => {
-  assert.ok(model.namesPage(PAGE));
-  assert.ok(model.namesPage("---\ntype: confluence\npage_id: 12\n---\n"));
-  assert.ok(!model.namesPage("---\ntype: jira\nkey: A-1\n---\npage_id: 12\n"));
-  assert.ok(!model.namesPage("---\ntype: confluence\npage_id: ''\n---\n"));
+  assert.ok(model.pageId(PAGE));
+  assert.ok(model.pageId("---\ntype: confluence\npage_id: 12\n---\n"));
+  assert.ok(!model.pageId("---\ntype: jira\nkey: A-1\n---\npage_id: 12\n"));
+  assert.ok(!model.pageId("---\ntype: confluence\npage_id: ''\n---\n"));
 });
 
 test("another format is refused, and only names are kept of an account", () => {
@@ -108,6 +157,12 @@ test("another format is refused, and only names are kept of an account", () => {
 test("a sync says what is new", () => {
   assert.equal(model.describeSync('{"comments":0}'), "0 comments, nothing new.");
   assert.equal(model.describeSync('{"comments":3,"new_comments":[{},{}],"status_changes":[{}]}'), "3 comments: 2 new, 1 resolved or reopened.");
+});
+
+test("what jiraiya adds to a sync is put briefly", () => {
+  assert.equal(model.describeNotes(""), "");
+  assert.match(model.describeNotes("1 new file(s) in /r/.jiraiya/confluence/x, to be\ncommitted"), /^1 new file in this repository's \.jiraiya folder/);
+  assert.equal(model.describeNotes("warning: `env` in x has no effect"), "jiraiya gave a warning.");
 });
 
 test("nothing in the workspace is run as jiraiya", () => {

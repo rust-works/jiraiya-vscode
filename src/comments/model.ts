@@ -54,11 +54,12 @@ export function parseStored(json: string): Stored {
   };
 }
 
-/** Whether `text` names a Confluence page, whose comments could be stored. */
-export function namesPage(text: string): boolean {
+/** The ID of the Confluence page that `text` is of, whose comments could be stored. */
+export function pageId(text: string): string | undefined {
   const lines = splitLines(text);
   const fm = frontmatter(lines);
-  return !!fm && lines.slice(fm.open + 1, fm.close).some((l) => /^page_id:\s*['"]?\d/.test(l));
+  if (!fm) return undefined;
+  return lines.slice(fm.open + 1, fm.close).map((l) => /^page_id:\s*['"]?(\d+)/.exec(l)?.[1]).find(Boolean);
 }
 
 export type Group = "text" | "page" | "unplaced" | "gone";
@@ -78,6 +79,16 @@ export function groupOf(thread: StoredThread): Group {
   return position && (state === "on_this_text" || state === "text_changed") ? "text" : "unplaced";
 }
 
+/**
+ * The threads to show in the text, open ones first: VS Code slows down with
+ * more than a few hundred. The others can still be opened from the list.
+ */
+export function inText(threads: readonly StoredThread[], max: number): Set<string> {
+  const placed = threads.filter((t) => groupOf(t) === "text");
+  const open = placed.filter((t) => !isResolved(t));
+  return new Set([...open, ...placed.filter(isResolved)].slice(0, max).map((t) => t.id));
+}
+
 export interface Span {
   startLine: number;
   startCharacter: number;
@@ -88,14 +99,24 @@ export interface Span {
 /**
  * The lines of a placed comment, counted from 0. jiraiya gives those of a whole
  * list or table, so they are narrowed to the words when these can be only one
- * thing: they stand there once, also with the formatting taken out.
+ * thing: they bear a comment's highlight, which `marked` says this one was
+ * found by, or they stand there once, also with the formatting taken out.
  */
-export function spanOf(position: Position, lines: readonly string[]): Span {
+export function spanOf(position: Position, lines: readonly string[], marked = false): Span {
   const last = Math.max(0, lines.length - 1);
   const start = Math.min(Math.max(position.start_line - 1, 0), last);
   const end = Math.min(Math.max(position.end_line - 1, start), last);
   const whole = { startLine: start, startCharacter: 0, endLine: end, endCharacter: (lines[end] ?? "").length };
   const { text } = position;
+  const highlight = marked && highlighted(lines.slice(start, end + 1).join("\n"), text);
+  if (highlight) {
+    const point = (offset: number) => {
+      const before = lines.slice(start, end + 1).join("\n").slice(0, offset).split("\n");
+      return [start + before.length - 1, before[before.length - 1].length];
+    };
+    const [[startLine, startCharacter], [endLine, endCharacter]] = highlight.map(point);
+    return { startLine, startCharacter, endLine, endCharacter };
+  }
   if (!text.trim() || text.includes("\n")) return whole;
   const block = lines.slice(start, end + 1);
   const plain = (s: string) => s.replace(/[*_~`\\[\]]/g, "");
@@ -104,6 +125,65 @@ export function spanOf(position: Position, lines: readonly string[]): Span {
   const at = block[line].indexOf(text);
   return { startLine: start + line, startCharacter: at, endLine: start + line, endCharacter: at + text.length };
 }
+
+export interface Change {
+  range: { start: { line: number; character: number }; end: { line: number; character: number } };
+  text: string;
+}
+
+/** Where `span` is after `change`, which moves what follows it. */
+export function moved(span: Span, { range: { start, end }, text }: Change): Span {
+  const added = text.split(/\r\n|\r|\n/);
+  const last = added[added.length - 1].length;
+  const point = (line: number, character: number): [number, number] => {
+    if (line < end.line || (line === end.line && character < end.character)) return [line, character];
+    const to = start.line + added.length - 1;
+    if (line > end.line) return [line - end.line + to, character];
+    return [to, character - end.character + last + (added.length === 1 ? start.character : 0)];
+  };
+  const [startLine, startCharacter] = point(span.startLine, span.startCharacter);
+  const [endLine, endCharacter] = point(span.endLine, span.endCharacter);
+  return { startLine, startCharacter, endLine, endCharacter };
+}
+
+/**
+ * Where in `source` the highlights saying `text` are. jiraiya does not tell
+ * whose highlight is whose, so of several that say the same, it is all of them.
+ */
+function highlighted(source: string, text: string): [number, number] | undefined {
+  // An emoji is written as its name, so it cannot be compared.
+  if (/\p{Extended_Pictographic}/u.test(text) || !letters(text)) return undefined;
+  const marks = new Map<string, [number, number]>();
+  for (const { 1: attrs, index } of source.matchAll(/\]\{([^}\n]*)\}/g)) {
+    const ids = [...attrs.matchAll(/annotation-id="?([^"\s}]+)/g)].map((m) => m[1]);
+    const open = ids.length ? opening(source, index) : -1;
+    if (open < 0) continue;
+    for (const id of ids) marks.set(id, [marks.get(id)?.[0] ?? open + 1, index]);
+  }
+  const same = [...marks.values()].filter(([from, to]) => letters(words(source.slice(from, to))) === letters(text));
+  if (!same.length) return undefined;
+  return [Math.min(...same.map(([from]) => from)), Math.max(...same.map(([, to]) => to))];
+}
+
+/** The `[` that the `]` at `close` belongs to. */
+function opening(source: string, close: number): number {
+  for (let i = close - 1, depth = 0; i >= 0; i--) {
+    if (source[i - 1] === "\\") continue;
+    if (source[i] === "]") depth++;
+    else if (source[i] === "[" && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+/** What is left of JFM without directives, attributes and addresses. */
+const words = (source: string) =>
+  source
+    .replace(/^\s*:::.*$/gm, "")
+    .replace(/\{[^}\n]*\}/g, "")
+    .replace(/:[a-z]+(?=\[)/gi, "")
+    .replace(/\]\([^)\n]*\)/g, "]");
+
+const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "");
 
 function count(text: string, words: string): number {
   let n = 0;
@@ -187,6 +267,13 @@ export function parseNames(json: string): Record<string, string> {
     if (typeof account_id === "string" && typeof display_name === "string" && display_name) names[account_id] = display_name;
   }
   return names;
+}
+
+/** What jiraiya added on stderr to a sync that worked, in a few words. */
+export function describeNotes(stderr: string): string {
+  const files = /^(\d+) new file\(s\) in /m.exec(stderr)?.[1];
+  const shared = files ? `${files} new file${files === "1" ? "" : "s"} in this repository's .jiraiya folder, to be committed for others to read.` : "";
+  return [shared, /^warning:/m.test(stderr) ? "jiraiya gave a warning." : ""].filter(Boolean).join(" ");
 }
 
 /** What a sync found, from its report. */

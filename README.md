@@ -86,6 +86,9 @@ copy, also offline.
   words are not in your version or cannot be placed for sure, and those no
   longer on Confluence. Clicking one of these opens it on the file's first line.
 
+The text shows up to 200, open ones first; the others open from the list. Two
+comments on the same words in one paragraph may both be shown on both.
+
 Each says which version of the page it was made on. A place that is uncertain is
 never shown as if it were known.
 
