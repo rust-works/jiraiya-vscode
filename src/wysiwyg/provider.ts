@@ -3,9 +3,11 @@
 // replaces what differs. Nothing is saved for the user.
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import { runFromAdf, runTextMap } from "../convert";
+import { carried, placeThreads } from "../comments/place";
+import type { Comments } from "../comments/view";
+import { runFromAdf, runTextMap, runToAdf } from "../convert";
 import { imageOptions, imageRoot, imageSources } from "../images";
-import { changedRange } from "../edit";
+import { changedRange, SourceLines } from "../edit";
 import type { AdfNode } from "../render";
 import { pageTitle } from "../title";
 import { Mapped, toPlace, toSource } from "./cursor";
@@ -18,13 +20,13 @@ const DEBOUNCE_MS = 100;
 const FLUSH_MS = 3000;
 const CURSOR_MS = 50;
 
-export function registerWysiwyg(context: vscode.ExtensionContext): void {
+export function registerWysiwyg(context: vscode.ExtensionContext, comments: Comments): void {
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(
       VIEW_TYPE,
       {
         resolveCustomTextEditor: (document, panel) => {
-          new Editor(context.extensionUri, document, panel);
+          new Editor(context.extensionUri, document, panel, comments);
         },
       },
       // Kept when hidden, so that the cursor and a refused change are not lost.
@@ -69,6 +71,7 @@ class Editor {
     extensionUri: vscode.Uri,
     private readonly document: vscode.TextDocument,
     private readonly panel: vscode.WebviewPanel,
+    private readonly comments: Comments,
   ) {
     const { webview } = panel;
     const scripts = vscode.Uri.joinPath(extensionUri, "out", "webview");
@@ -99,6 +102,12 @@ class Editor {
         if (e.affectsConfiguration("jfm.path") || e.affectsConfiguration("jfm.images")) this.reload();
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => this.reload()),
+      comments.onDidRead((uri) => {
+        if (uri.toString() === document.uri.toString()) void this.showComments();
+      }),
+      comments.onDidReveal(({ uri, id }) => {
+        if (uri.toString() === document.uri.toString()) this.post({ type: "reveal", id });
+      }),
     ];
     panel.onDidDispose(() => {
       this.closed = true;
@@ -153,6 +162,9 @@ class Editor {
       case "cursor":
         void this.lead(message);
         break;
+      case "thread":
+        void this.sendThread(message.id);
+        break;
     }
   }
 
@@ -197,6 +209,31 @@ class Editor {
       editor.selection = new vscode.Selection(at, at);
       editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
+  }
+
+  /** Sends the comments, and where they are if the page shows the text as it is. */
+  private async showComments(): Promise<void> {
+    const shown = this.comments.shownOn(this.document.uri);
+    this.post({ type: "threads", cards: shown?.cards ?? [] });
+    const { current } = this;
+    // The page moves the ones it has while it is typed in, until the next.
+    if (!current || current.version !== this.document.version) return;
+    const revision = current.version;
+    if (!shown?.threads.length) return this.post({ type: "places", revision, stretches: [], beside: [] });
+    try {
+      const run = await runToAdf(this.command(), current.text, this.abort.signal, { validate: false, sourceMap: true });
+      if (run.exitCode !== 0 || this.document.version !== revision) return;
+      const { adf, sourceMap } = JSON.parse(run.stdout) as { adf: AdfNode; sourceMap: SourceLines[] };
+      this.post({ type: "places", revision, ...placeThreads(adf, sourceMap, carried(shown.threads, shown.text, current.text)) });
+    } catch {
+      // Without places, the comments are still in the list.
+    }
+  }
+
+  private async sendThread(id: string): Promise<void> {
+    const shown = this.comments.shownOn(this.document.uri);
+    const bodies = shown && (await this.comments.bodiesOf(shown, id));
+    if (bodies) this.post({ type: "thread", id, bodies });
   }
 
   private enqueue(work: () => Promise<void>): void {
@@ -256,6 +293,7 @@ class Editor {
     const { webview } = this.panel;
     const images = imageSources(reading.adf, imageOptions(this.document.uri, webview, imageRoot(this.document.uri)));
     this.post({ type: "doc", revision: version, adf: reading.adf, readOnly: reading.readOnly, images, ...pageTitle(text) });
+    void this.showComments();
     // After a change made in the text editor, its cursor still leads.
     const editor = vscode.window.activeTextEditor;
     if (!this.panel.active && editor?.document === this.document) this.follow(editor);
@@ -405,6 +443,7 @@ function shell(webview: vscode.Webview, scripts: vscode.Uri, media: vscode.Uri):
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${file(media, "preview.css")}">
+<link rel="stylesheet" href="${file(media, "comments.css")}">
 <link rel="stylesheet" href="${file(media, "editor.css")}">
 <title>JFM editor</title>
 </head>
@@ -416,6 +455,9 @@ function shell(webview: vscode.Webview, scripts: vscode.Uri, media: vscode.Uri):
 </header>
 <div id="title" hidden><p id="subtitle" class="page-subtitle"></p><h1 id="page-title" class="page-title"></h1></div>
 <main id="content"></main>
+<section id="threads" aria-label="Comments" hidden></section>
+<div id="thread" role="dialog" aria-label="Comment" tabindex="-1" hidden></div>
+<script nonce="${nonce}" src="${file(media, "comments.js")}"></script>
 <script nonce="${nonce}" src="${file(scripts, "editor.js")}"></script>
 </body>
 </html>`;

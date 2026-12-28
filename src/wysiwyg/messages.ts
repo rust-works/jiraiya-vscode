@@ -1,5 +1,7 @@
 // The messages between the WYSIWYG editor's page and the extension. Those from
 // the page are untrusted: only what passes `parseMessage` is obeyed.
+import type { ToCards } from "../comments/cards";
+import type { Places } from "../comments/place";
 import type { AdfNode } from "../render";
 import type { Place } from "./cursor";
 
@@ -15,9 +17,14 @@ export type FromPage =
   /** The page holds nothing that the file does not. */
   | { type: "clean" }
   /** The cursor has moved, in the document as it is at `revision`. */
-  | ({ type: "cursor"; revision: number } & Place);
+  | ({ type: "cursor"; revision: number } & Place)
+  /** A comment thread is shown, and needs its text. */
+  | { type: "thread"; id: string };
 
 export type ToPage =
+  | ToCards
+  /** Where the comments are in the document at `revision`. */
+  | ({ type: "places"; revision: number } & Places)
   | { type: "doc"; revision: number; adf: AdfNode; readOnly?: string; title?: string; subtitle?: string; images?: Record<string, string> }
   /** The text cannot be shown. */
   | { type: "failed"; reason: string }
@@ -51,7 +58,7 @@ function isNode(value: unknown, depth: number): boolean {
 
 export function parseMessage(message: unknown): FromPage | undefined {
   if (!isObject(message)) return undefined;
-  const { type, seq, revision, adf } = message;
+  const { type, seq, revision, adf, id } = message;
   switch (type) {
     case "ready":
     case "undo":
@@ -61,6 +68,8 @@ export function parseMessage(message: unknown): FromPage | undefined {
     case "flushed":
     case "clean":
       return { type };
+    case "thread":
+      return typeof id === "string" ? { type, id } : undefined;
     case "cursor": {
       const { block, offset } = message;
       const path = Array.isArray(block) && block.length <= MAX_DEPTH && block.every(isCount);

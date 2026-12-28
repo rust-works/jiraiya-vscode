@@ -3,6 +3,7 @@
 // It has no dependency on VS Code, so it can be tested on its own. The document
 // is untrusted: every string goes through `esc`, every address through
 // `linkHref` or `imageSource`, and every value in a style through `color` or `num`.
+import { Beside, Places, Stretch, THREAD_MARK, withThreads } from "./comments/place";
 import { editTargets } from "./edit";
 import { emojiCharacter } from "./emoji";
 import { Token, tokens } from "./highlight";
@@ -26,6 +27,8 @@ export interface RenderOptions {
   resolveImage?: (path: string) => string | undefined;
   /** Marks the parts that the preview lets the reader change. */
   editable?: boolean;
+  /** Where to show that there are comments. */
+  places?: Places;
 }
 
 interface Heading {
@@ -49,7 +52,7 @@ type Attrs = Record<string, unknown>;
 
 // ---- Values from the document ----
 
-function esc(value: string): string {
+export function esc(value: string): string {
   return value.replace(
     /[&<>"'`]/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" })[c]!,
@@ -125,7 +128,7 @@ export function imageSource(value: string, options: RenderOptions): string | und
 
 // ---- Headings and anchors ----
 
-function plainText(node: AdfNode): string {
+export function plainText(node: AdfNode): string {
   if (node.type === "text") return node.text ?? "";
   if (node.type === "hardBreak") return " ";
   if (node.type === "emoji") return emojiText(node.attrs ?? {});
@@ -713,7 +716,7 @@ function block(node: AdfNode, cx: Context): string {
 
 // ---- Inline content ----
 
-const INLINE = new Set([
+export const INLINE = new Set([
   "text", "hardBreak", "emoji", "status", "date", "mention", "inlineCard", "placeholder", "mediaInline",
   "inlineExtension",
 ]);
@@ -835,6 +838,11 @@ function applyMarks(node: AdfNode, content: string): string {
       case "annotation":
         html = `<span class="annotation" title="Inline comment">${html}</span>`;
         break;
+      case THREAD_MARK: {
+        const ids = Array.isArray(attrs.threads) ? attrs.threads.join(" ") : "";
+        html = `<span class="thread${attrs.resolved === true ? " resolved" : ""}" data-thread="${esc(ids)}" tabindex="0" title="Comment">${html}</span>`;
+        break;
+      }
       case "link":
         link = attrs;
         break;
@@ -850,8 +858,27 @@ function applyMarks(node: AdfNode, content: string): string {
   return link ? textLink(link, html) : html;
 }
 
+/** The button by a block whose comments cannot be put on their words. */
+const besideButton = ({ threads, resolved }: Beside) =>
+  `<button type="button" class="thread-beside${resolved ? " resolved" : ""}" data-thread="${esc(threads.join(" "))}" title="Comment on this block" aria-label="Comment on this block"></button>`;
+
+/** Code is drawn as a whole, with its colours, so its comments go beside it. */
+function drawable(doc: AdfNode, places: Places = { stretches: [], beside: [] }): Places {
+  const inCode = ({ block }: Stretch) => {
+    let node: AdfNode | undefined = doc;
+    for (const index of block) node = node?.content?.[index];
+    return node?.type === "codeBlock";
+  };
+  const code = places.stretches.filter(inCode).map((s) => ({ index: s.block[0], threads: s.threads, resolved: s.resolved }));
+  return code.length
+    ? { stretches: places.stretches.filter((s) => !inCode(s)), beside: [...places.beside, ...code] }
+    : places;
+}
+
 /** Renders a whole ADF document as the HTML of the page's content. */
-export function renderAdf(doc: AdfNode, options: RenderOptions = {}): string {
+export function renderAdf(page: AdfNode, options: RenderOptions = {}): string {
+  const { stretches, beside } = drawable(page, options.places);
+  const doc = withThreads(page, stretches);
   const targets = options.editable ? editTargets(doc) : { tasks: [], statuses: [] };
   const numbers = (nodes: AdfNode[]) => new Map(nodes.map((n, i) => [n, i]));
   const cx: Context = {
@@ -868,6 +895,7 @@ export function renderAdf(doc: AdfNode, options: RenderOptions = {}): string {
   let body = "";
   (doc.content ?? []).forEach((node, index) => {
     const html = block(node, cx);
+    body += beside.filter((b) => b.index === index).map(besideButton).join("");
     // On the block's own element, so that the layout stays as it is.
     body += options.editable ? html.replace(/^<[a-z][a-z0-9]*/, `$& data-block="${index}" tabindex="0"`) : html;
   });

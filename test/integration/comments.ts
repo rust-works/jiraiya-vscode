@@ -6,7 +6,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import type { Comments } from "../../src/comments/view";
 import { canStore, PAGE, writeStore } from "../store";
-import { inWorkbench } from "./webview";
+import { inEditor, inPreview, inWorkbench } from "./webview";
 
 export async function comments(jiraiya: string): Promise<void> {
   if (!canStore(jiraiya)) return console.log("SKIPPED: comments, which this jiraiya cannot store. Set JFM_TEST_JIRAIYA.");
@@ -137,10 +137,16 @@ esac
     await vscode.commands.executeCommand("jfm.comments.sync");
     assert.equal(calls().length, running);
     await says(/Copying comments from Confluence/);
-    await inWorkbench(
-      "[...document.querySelectorAll('.notification-list-item .monaco-button')].find((b) => b.innerText.trim() === 'Cancel').click()",
-    );
-    await sync;
+    let stopped = false;
+    void sync.then(() => (stopped = true));
+    // A click is lost when VS Code draws the message anew at that moment.
+    await until("the sync was not stopped", async () => {
+      await inWorkbench(
+        "[...document.querySelectorAll('.notification-list-item .monaco-button')].find((b) => b.innerText.trim() === 'Cancel')?.click()",
+      );
+      await sleep(200);
+      return stopped;
+    });
     const pid = Number(readFileSync(at("pid"), "utf8"));
     await until("jiraiya still runs", () => {
       try {
@@ -174,6 +180,86 @@ esac
     await quiet();
     await config.update("path", before, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** The same comments in the preview and in the WYSIWYG editor. */
+export async function commentsInViews(jiraiya: string): Promise<void> {
+  if (!canStore(jiraiya)) return;
+  const folder = mkdtempSync(join(tmpdir(), "jfm-views-"));
+  const file = join(folder, "plan.md");
+  writeFileSync(file, PAGE);
+  const document = await vscode.workspace.openTextDocument(file);
+  const becomes = async (inPage: typeof inPreview, expression: string, expected: unknown) => {
+    let last: unknown;
+    for (let i = 0; i < 100; i++) {
+      last = await inPage(expression);
+      if (JSON.stringify(last) === JSON.stringify(expected)) return;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    assert.deepEqual(last, expected, expression);
+  };
+  const marked = "[...document.querySelectorAll('#content [data-thread]')].map((e) => e.className + '|' + e.textContent)";
+  const both = ["thread|end of March", "thread resolved|the demo"];
+  const box = "(document.getElementById('thread').hidden ? '' : [...document.querySelectorAll('#thread .comment-body')].map((e) => e.innerText.trim()).join('/'))";
+  const below = "[...document.querySelectorAll('#threads .thread-group')].map((g) => g.querySelectorAll('.thread-card').length)";
+  const click = (selector: string) => `(document.querySelector(${JSON.stringify(selector)}).click(), true)`;
+  /** What holds in either. */
+  const reads = async (inPage: typeof inPreview) => {
+    await becomes(inPage, marked, both);
+    await becomes(inPage, below, [1, 1, 1]);
+    await becomes(inPage, "document.querySelector('#threads .comment-body').innerText.trim()", "Nice page overall");
+    await inPage(click("#content .thread"));
+    await becomes(inPage, box, "Is this still right?/Yes, it is.");
+    await inPage(click("#content .thread.resolved"));
+    await becomes(inPage, box, "Done");
+    await inPage(click(".thread-close"));
+    await becomes(inPage, box, "");
+  };
+  try {
+    const editor = await vscode.window.showTextDocument(document);
+    await vscode.commands.executeCommand("jfm.showPreviewToSide");
+    await reads(inPreview);
+    // An open thread stays open while the text is typed in, and on its words.
+    await inPreview(click("#content .thread"));
+    await editor.edit((e) => e.insert(new vscode.Position(9, 0), "The demo comes first.\n\n"));
+    await becomes(inPreview, "document.querySelector('#content').innerText.includes('comes first')", true);
+    assert.deepEqual(await inPreview(marked), both);
+    await becomes(inPreview, box, "Is this still right?/Yes, it is.");
+    await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
+    await vscode.commands.executeCommand("undo");
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+
+    await vscode.commands.executeCommand("jfm.openWysiwyg", document.uri);
+    await reads(inEditor);
+    // Chosen in the list, it is shown here and not in a text editor.
+    await vscode.commands.executeCommand("jfm.comments.show", "105");
+    await becomes(inEditor, "document.querySelector('.found .comment-body')?.innerText.trim()", "On words that are not here");
+    await vscode.commands.executeCommand("jfm.comments.show", "101");
+    await becomes(inEditor, box, "Is this still right?/Yes, it is.");
+    assert.ok(vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputCustom);
+    // Typing goes to the file, and nothing of the comments does.
+    await inEditor(`(() => {
+      const view = document.querySelector('.ProseMirror');
+      view.focus();
+      const text = document.querySelector('.ProseMirror p').firstChild;
+      document.getSelection().collapse(text, 0);
+      document.dispatchEvent(new Event('selectionchange'));
+      return true;
+    })()`);
+    await new Promise((done) => setTimeout(done, 100));
+    await inEditor("document.execCommand('insertText', false, 'Now: ')");
+    await becomes(inEditor, box, "");
+    assert.deepEqual(await inEditor(marked), both);
+    for (let i = 0; i < 50 && document.getText() === PAGE; i++) await new Promise((done) => setTimeout(done, 100));
+    assert.equal(document.getText(), PAGE.replace("The first release", "Now: The first release"));
+    // Placed anew, they are the same.
+    await new Promise((done) => setTimeout(done, 1500));
+    assert.deepEqual(await inEditor(marked), both);
+  } finally {
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     rmSync(folder, { recursive: true, force: true });
   }
 }

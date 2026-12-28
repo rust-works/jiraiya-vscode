@@ -104,9 +104,10 @@ export function activate(context: vscode.ExtensionContext): { comments: Comments
     { dispose: () => [...new Set([...timers.keys(), ...running.keys()])].forEach(cancel) },
   );
 
-  new Previews(context);
-  registerWysiwyg(context);
+  const comments = new Comments(context);
+  new Previews(context, comments);
+  registerWysiwyg(context, comments);
   registerTextInput(context);
   vscode.workspace.textDocuments.forEach((d) => refresh(d));
-  return { comments: new Comments(context) };
+  return { comments };
 }

@@ -16,6 +16,7 @@ import { ownPaste, sanitize } from "../src/wysiwyg/clipboard";
 import type { FromPage, ToPage } from "../src/wysiwyg/messages";
 import { load, save, schema } from "../src/wysiwyg/model";
 import { Sync } from "../src/wysiwyg/sync";
+import { commentPlaces, showPlaces } from "./comments";
 import { splitItem, toggleFormat } from "./commands";
 import { moveTo, placeOf, remoteCursor } from "./cursor";
 import { highlighting } from "./highlight";
@@ -23,11 +24,14 @@ import { markdown, slashMenu } from "./typing";
 import { shortcuts } from "../src/wysiwyg/typing";
 import { markViews, nodeViews } from "./views";
 
+/** From media/comments.js, which the preview also uses. */
+declare function jfmComments(post: (message: FromPage) => void): { redrawn(): void; close(): void };
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
 const DELAY_MS = 100;
 const CURSOR_MS = 50;
 const vscode = acquireVsCodeApi();
+const comments = jfmComments((message) => vscode.postMessage(message));
 const byId = (id: string) => document.getElementById(id)!;
 
 let view: EditorView | undefined;
@@ -139,6 +143,7 @@ const plugins = () => [
   history(),
   remoteCursor(),
   highlighting(),
+  commentPlaces(),
   // Before the keys below, which its menu takes while it is open.
   slashMenu(),
   markdown(),
@@ -180,7 +185,10 @@ function create(doc: PMNode): EditorView {
     },
     dispatchTransaction(tr) {
       created.updateState(created.state.apply(tr));
-      if (tr.docChanged && !tr.getMeta("fromFile")) changed();
+      if (tr.docChanged && !tr.getMeta("fromFile")) {
+        changed();
+        comments.close();
+      }
       if (tr.selectionSet) cursorMoved();
     },
   });
@@ -257,6 +265,13 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
       break;
     case "cursor":
       if (view && !view.hasFocus() && !sync.pending && data.revision === sync.revision) moveTo(view, data);
+      break;
+    case "places":
+      // Else the text has moved on, and others will follow.
+      if (view && !sync.pending && data.revision === sync.revision) {
+        showPlaces(view, data);
+        comments.redrawn();
+      }
       break;
     case "applied":
       if (sync.applied(data.seq, data.revision)) {
@@ -353,7 +368,8 @@ for (const type of ["click", "auxclick"]) {
   window.addEventListener(
     type,
     (event) => {
-      if ((event.target as Element).closest?.("a")) event.preventDefault();
+      const link = (event.target as Element).closest?.("a");
+      if (link && !link.closest("#thread, #threads")) event.preventDefault();
     },
     true,
   );

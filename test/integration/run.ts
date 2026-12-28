@@ -28,6 +28,9 @@ async function main(): Promise<void> {
     // A short path: VS Code's IPC socket lives under the user data directory.
     launchArgs: [
       "--disable-extensions",
+      // Else macOS stops drawing a window that others cover, and VS Code pops up nothing.
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
       `--remote-debugging-port=${port}`,
       `--user-data-dir=${mkdtempSync(join(tmpdir(), "jfm-"))}`,
     ],

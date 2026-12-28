@@ -2,6 +2,7 @@
 // extension for changes to the document; it makes none itself.
 (() => {
   const vscode = acquireVsCodeApi();
+  const comments = jfmComments((message) => vscode.postMessage(message));
   const content = document.getElementById("content");
   const error = document.getElementById("error");
   const button = document.getElementById("edit-block");
@@ -200,6 +201,8 @@
   });
 
   window.addEventListener("message", ({ data }) => {
+    // Of the comments.
+    if (data.type) return;
     if (data.source) {
       // It may come late, after something has been typed elsewhere.
       if (!changed()) show({ type: "block", revision: data.source.revision, index: data.source.index, source: data.source.text });
@@ -229,6 +232,7 @@
       wanted = saved.scroll ?? 0;
       restored = true;
       restore();
+      comments.redrawn();
     }
     error.textContent = data.error ?? "";
     error.hidden = !data.error;
