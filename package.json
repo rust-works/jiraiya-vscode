@@ -459,6 +459,7 @@
     "compile": "tsc -p . && tsc -p webview && node build.mjs",
     "test": "npm run compile && node --test out/test/unit/*.test.js",
     "test:integration": "npm run compile && node out/test/integration/run.js",
+    "test:large": "npm run compile && node out/test/integration/run.js large",
     "coverage:generate": "npm run compile && node out/test/coverage/generate.js",
     "package": "npm run compile && vsce package"
   },

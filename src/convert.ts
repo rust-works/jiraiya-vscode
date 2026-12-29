@@ -80,9 +80,12 @@ export function lacksSourceMap({ exitCode, stderr }: Run): boolean {
   return exitCode !== 0 && /unexpected argument '--source-map'/.test(stderr);
 }
 
-/** The comments stored for the page that `text` names, placed in it. Local, like the conversions. */
+/**
+ * The comments stored for the page that `text` names, placed in it. Local, like the
+ * conversions, but hundreds of comments on a long page take jiraiya several seconds.
+ */
 export function runStored(command: string, text: string, folder: string | undefined, signal: AbortSignal): Promise<Run> {
-  return run(command, ["confluence", "comment", "stored", "-", "--compact"], text, signal, { folder });
+  return run(command, ["confluence", "comment", "stored", "-", "--compact"], text, signal, { folder, seconds: 60 });
 }
 
 /**

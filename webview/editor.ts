@@ -13,13 +13,13 @@ import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirr
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, goToNextCell, tableEditing } from "prosemirror-tables";
 import type { AdfNode } from "../src/render";
 import { ownPaste, sanitize } from "../src/wysiwyg/clipboard";
+import { highlighting } from "../src/wysiwyg/colours";
 import type { FromPage, ToPage } from "../src/wysiwyg/messages";
 import { load, save, schema } from "../src/wysiwyg/model";
 import { Sync } from "../src/wysiwyg/sync";
 import { commentPlaces, showPlaces } from "./comments";
 import { splitItem, toggleFormat } from "./commands";
 import { moveTo, placeOf, remoteCursor } from "./cursor";
-import { highlighting } from "./highlight";
 import { markdown, slashMenu } from "./typing";
 import { shortcuts } from "../src/wysiwyg/typing";
 import { markViews, nodeViews } from "./views";

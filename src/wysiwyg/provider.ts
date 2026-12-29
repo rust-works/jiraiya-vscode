@@ -64,7 +64,7 @@ class Editor {
   private expected: string | undefined;
   private flushed: (() => void) | undefined;
   /** The text's map at one version, made when a cursor first needs it. */
-  private map: { version: number; mapped: Promise<Mapped | undefined> } | undefined;
+  private map: { version: number; mapped: Promise<Mapped | undefined>; stop: AbortController } | undefined;
   private cursorTimer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -113,6 +113,7 @@ class Editor {
       this.closed = true;
       clearTimeout(this.timer);
       clearTimeout(this.cursorTimer);
+      this.map?.stop.abort();
       this.flushed?.();
       subscriptions.forEach((s) => s.dispose());
       // After the edits already sent, which are still written.
@@ -173,12 +174,15 @@ class Editor {
     const current = this.current;
     if (!current || current.version !== this.document.version) return undefined;
     if (this.map?.version !== current.version) {
-      const mapped = runTextMap(this.command(), current.text, this.abort.signal).then(
+      // One for an earlier text is of no more use, and on a long page is slow.
+      this.map?.stop.abort();
+      const stop = new AbortController();
+      const mapped = runTextMap(this.command(), current.text, stop.signal).then(
         (run) => (run.exitCode === 0 ? (JSON.parse(run.stdout) as Mapped) : undefined),
         // An older jiraiya, or none: there is no cursor sync.
         () => undefined,
       );
-      this.map = { version: current.version, mapped };
+      this.map = { version: current.version, mapped, stop };
     }
     const mapped = await this.map.mapped;
     return current.version === this.document.version ? mapped : undefined;
